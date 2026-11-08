@@ -43,7 +43,8 @@ ew_brother_ew/
     notify/      notifications, alarms, boot and action receivers
     widget/ tile/ usage/
   test/          unit tests for day logic, score and date helpers
-BUILD_ON_EC2.md  exact build commands, then a full uninstall of the build tools
+SandBox/BUILD_ON_EC2.md  exact build commands, then a full uninstall of the build tools
+SandBox/verify.sh        one-shot check on EC2: versions, secrets, analyze, test, build, APK
 project_state.json  decisions and pinned versions
 ```
 
