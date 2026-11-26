@@ -38,6 +38,15 @@ class ActionReceiver : BroadcastReceiver() {
                 afterDataChange(ctx)
                 AlarmScheduler.scheduleAll(ctx)
             }
+            ACTION_UNTICK_TASK -> { // widget: tap a task done today
+                store.setTaskOpen(id)
+                afterDataChange(ctx)
+                AlarmScheduler.scheduleAll(ctx) // its reminder counts again
+            }
+            ACTION_HABIT_MINUS -> { // widget: "−" on a habit done several times a day
+                store.addHabitCount(id, store.today(), -1)
+                afterDataChange(ctx)
+            }
             ACTION_TICK_HABIT -> {
                 val today = store.today()
                 val h = store.habitsToday(today).firstOrNull { it.id == id }
@@ -81,7 +90,9 @@ class ActionReceiver : BroadcastReceiver() {
 
     companion object {
         const val ACTION_TICK_TASK = "com.ewbrother.app.TICK_TASK"
+        const val ACTION_UNTICK_TASK = "com.ewbrother.app.UNTICK_TASK"
         const val ACTION_TICK_HABIT = "com.ewbrother.app.TICK_HABIT"
+        const val ACTION_HABIT_MINUS = "com.ewbrother.app.HABIT_MINUS"
         const val ACTION_TOGGLE_MONITOR = "com.ewbrother.app.TOGGLE_MONITOR"
         const val ACTION_ALARM = "com.ewbrother.app.ALARM"
         const val EXTRA_ID = "id"

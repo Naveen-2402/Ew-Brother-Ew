@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Large widget (4x3 and up): ring, summary and add button; habit chips; top 3 tasks.
+<!-- Large widget (4x3 and up): ring and add button; habits as a 2-column grid; then tasks.
+     Tasks fill the rows the habits leave (4 rows in all), so everything fits in 260dp.
      Filled by widget/TodayWidget.kt. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
@@ -7,7 +8,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_bg"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -26,8 +27,8 @@
 
             <ImageView
                 android:id="@+id/w_ring"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:contentDescription="Reels today"
                 android:src="@drawable/widget_ring_preview" />
 
@@ -56,16 +57,6 @@
                     android:text="Instagram 0 · YouTube 0"
                     android:textColor="@color/muted"
                     android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/w_summary"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="Tap a task or habit to tick it"
-                    android:textColor="@color/muted"
-                    android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
 
@@ -80,80 +71,133 @@
             android:src="@drawable/ic_w_add" />
     </LinearLayout>
 
-    <!-- Habit chips: the last chip's 6dp end margin is cancelled by this row's -6dp. -->
+    <TextView
+        android:id="@+id/w_habits_head"
+        style="@style/WidgetSectionHead"
+        android:text="Habits" />
+
+    <!-- 2 x 2 habit chips. Each row's -6dp end margin cancels its last chip's 6dp. -->
     <LinearLayout
         android:id="@+id/w_habits"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:layout_marginEnd="-6dp"
-        android:orientation="horizontal">
+        android:orientation="vertical">
 
         <LinearLayout
-            android:id="@+id/w_habit1"
-            style="@style/WidgetHabitChip">
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-6dp"
+            android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/w_habit1_text"
-                style="@style/WidgetHabitText" />
+            <LinearLayout
+                android:id="@+id/w_habit1"
+                style="@style/WidgetHabitChip">
 
-            <ProgressBar
-                android:id="@+id/w_habit1_bar"
-                style="@style/WidgetHabitBar" />
+                <LinearLayout style="@style/WidgetHabitBody">
+
+                    <TextView
+                        android:id="@+id/w_habit1_text"
+                        style="@style/WidgetHabitText" />
+
+                    <ProgressBar
+                        android:id="@+id/w_habit1_bar"
+                        style="@style/WidgetHabitBar" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/w_habit1_minus"
+                    style="@style/WidgetHabitMinus" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/w_habit2"
+                style="@style/WidgetHabitChip">
+
+                <LinearLayout style="@style/WidgetHabitBody">
+
+                    <TextView
+                        android:id="@+id/w_habit2_text"
+                        style="@style/WidgetHabitText" />
+
+                    <ProgressBar
+                        android:id="@+id/w_habit2_bar"
+                        style="@style/WidgetHabitBar" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/w_habit2_minus"
+                    style="@style/WidgetHabitMinus" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
-            android:id="@+id/w_habit2"
-            style="@style/WidgetHabitChip">
+            android:id="@+id/w_habit_row2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:layout_marginEnd="-6dp"
+            android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/w_habit2_text"
-                style="@style/WidgetHabitText" />
+            <LinearLayout
+                android:id="@+id/w_habit3"
+                style="@style/WidgetHabitChip">
 
-            <ProgressBar
-                android:id="@+id/w_habit2_bar"
-                style="@style/WidgetHabitBar" />
-        </LinearLayout>
+                <LinearLayout style="@style/WidgetHabitBody">
 
-        <LinearLayout
-            android:id="@+id/w_habit3"
-            style="@style/WidgetHabitChip">
+                    <TextView
+                        android:id="@+id/w_habit3_text"
+                        style="@style/WidgetHabitText" />
 
-            <TextView
-                android:id="@+id/w_habit3_text"
-                style="@style/WidgetHabitText" />
+                    <ProgressBar
+                        android:id="@+id/w_habit3_bar"
+                        style="@style/WidgetHabitBar" />
+                </LinearLayout>
 
-            <ProgressBar
-                android:id="@+id/w_habit3_bar"
-                style="@style/WidgetHabitBar" />
-        </LinearLayout>
+                <ImageView
+                    android:id="@+id/w_habit3_minus"
+                    style="@style/WidgetHabitMinus" />
+            </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/w_habit4"
-            style="@style/WidgetHabitChip">
+            <LinearLayout
+                android:id="@+id/w_habit4"
+                style="@style/WidgetHabitChip">
 
-            <TextView
-                android:id="@+id/w_habit4_text"
-                style="@style/WidgetHabitText" />
+                <LinearLayout style="@style/WidgetHabitBody">
 
-            <ProgressBar
-                android:id="@+id/w_habit4_bar"
-                style="@style/WidgetHabitBar" />
+                    <TextView
+                        android:id="@+id/w_habit4_text"
+                        style="@style/WidgetHabitText" />
+
+                    <ProgressBar
+                        android:id="@+id/w_habit4_bar"
+                        style="@style/WidgetHabitBar" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/w_habit4_minus"
+                    style="@style/WidgetHabitMinus" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
     <TextView
+        android:id="@+id/w_tasks_head"
+        style="@style/WidgetSectionHead"
+        android:text="Tasks" />
+
+    <TextView
         android:id="@+id/w_empty"
         android:layout_width="match_parent"
-        android:layout_height="34dp"
-        android:layout_marginTop="6dp"
+        android:layout_height="30dp"
+        android:layout_marginTop="4dp"
         android:background="@drawable/widget_row_bg"
         android:ellipsize="end"
         android:gravity="center_vertical"
         android:maxLines="1"
         android:paddingStart="12dp"
         android:paddingEnd="12dp"
-        android:text="No tasks left. Nice."
+        android:text="No tasks today. Tap + to add one."
         android:textColor="@color/muted"
         android:textSize="13sp"
         android:visibility="gone" />
@@ -197,6 +241,20 @@
 
         <TextView
             android:id="@+id/w_task3_text"
+            style="@style/WidgetTaskText" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/w_task4"
+        style="@style/WidgetTaskRow">
+
+        <ImageView
+            android:id="@+id/w_task4_icon"
+            style="@style/WidgetTaskIcon"
+            android:importantForAccessibility="no" />
+
+        <TextView
+            android:id="@+id/w_task4_text"
             style="@style/WidgetTaskText" />
     </LinearLayout>
 </LinearLayout>

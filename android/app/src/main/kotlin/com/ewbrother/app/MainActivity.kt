@@ -51,10 +51,16 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun takeLaunchIntent(i: Intent?): Boolean {
-        if (i?.action != ACTION_ADD_TASK) return false
-        // Reopened from Recents: the old widget intent comes back; don't open "add task" again.
+        if (i == null) return false
+        val action = when (i.action) {
+            ACTION_ADD_TASK -> "addTask"
+            ACTION_OPEN_TASKS -> "openTasks"
+            ACTION_OPEN_HABITS -> "openHabits"
+            else -> return false
+        }
+        // Reopened from Recents: the old widget intent comes back; don't act on it again.
         if ((i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false
-        launchAction = "addTask"
+        launchAction = action
         return true
     }
 
@@ -384,6 +390,10 @@ class MainActivity : FlutterActivity() {
 
         /** Widget "+": open on Tasks with the add box focused. */
         const val ACTION_ADD_TASK = "com.ewbrother.app.ADD_TASK"
+
+        /** Widget section titles: open on that tab. */
+        const val ACTION_OPEN_TASKS = "com.ewbrother.app.OPEN_TASKS"
+        const val ACTION_OPEN_HABITS = "com.ewbrother.app.OPEN_HABITS"
         private const val REQ_EXPORT = 41
         private const val REQ_IMPORT = 42
         private const val REQ_NOTIF = 7

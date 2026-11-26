@@ -98,11 +98,16 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
 
   Future<void> _checkLaunch() async {
     final action = await _bridge.takeLaunchAction();
-    if (!mounted || action != 'addTask') return;
-    // Close anything pushed on top (settings, a game) so Tasks is what you see.
+    final tab = switch (action) {
+      'addTask' || 'openTasks' => 1,
+      'openHabits' => 2,
+      _ => null,
+    };
+    if (!mounted || tab == null) return;
+    // Close anything pushed on top (settings, a game) so the tab is what you see.
     Navigator.of(context).popUntil((r) => r.isFirst);
-    _tab.value = 1;
-    requestQuickAdd();
+    _tab.value = tab;
+    if (action == 'addTask') requestQuickAdd();
   }
 
   void _onTab() {

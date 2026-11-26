@@ -185,6 +185,22 @@ class Store(context: Context) {
         db.execSQL("UPDATE tasks SET is_done = 1, done_at = ? WHERE id = ? AND is_done = 0", arrayOf<Any>(now, id))
     }
 
+    /** Un-tick (widget). Same as the app's TaskRepository.setDone(false): its history row goes too. */
+    fun setTaskOpen(id: Long) {
+        val d = db
+        d.beginTransaction()
+        try {
+            d.execSQL(
+                "DELETE FROM task_log WHERE task_id = ? AND done_at = (SELECT done_at FROM tasks WHERE id = ? AND is_done = 1)",
+                arrayOf<Any>(id, id),
+            )
+            d.execSQL("UPDATE tasks SET is_done = 0, done_at = NULL WHERE id = ? AND is_done = 1", arrayOf<Any>(id))
+            d.setTransactionSuccessful()
+        } finally {
+            d.endTransaction()
+        }
+    }
+
     // ---------- habits ----------
 
     /**

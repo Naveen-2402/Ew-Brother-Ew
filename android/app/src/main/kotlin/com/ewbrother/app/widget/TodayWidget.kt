@@ -32,12 +32,14 @@ import kotlin.math.roundToInt
 
 /**
  * F7: home screen widget. Reels today as a ring (same colours and limit as the floating counter),
- * habits as chips, the top tasks as rows. Tap a task or habit to tick it, + to add a task,
- * the ring to open the app.
+ * habits as chips, the top tasks as rows. Tap a task or habit to tick it, tap again to untick;
+ * "−" takes one back from a habit done several times a day. The section titles open the Habits
+ * and Tasks tabs, + adds a task, the ring opens the app.
  *
- * Three layouts by size: small (ring only), medium (ring, top task, 2 habits) and large
- * (everything). Android 12+ switches between them by itself; older versions pick one from the
- * size the launcher reports, again on every resize.
+ * Three layouts by size: small (ring only), medium (ring, 2 tasks, 2 habits, +) and large
+ * (up to 4 habits in 2 columns, then tasks in the rows left: 4 rows in all). Android 12+
+ * switches between them by itself; older versions pick one from the size the launcher reports,
+ * again on every resize.
  */
 class TodayWidget : AppWidgetProvider() {
 
@@ -63,8 +65,8 @@ class TodayWidget : AppWidgetProvider() {
 
     private enum class Size(val layout: Int, val tasks: Int, val habits: Int) {
         SMALL(R.layout.widget_today_small, 0, 0),
-        MEDIUM(R.layout.widget_today_medium, 1, 2),
-        LARGE(R.layout.widget_today, 3, 4),
+        MEDIUM(R.layout.widget_today_medium, 2, 2),
+        LARGE(R.layout.widget_today, 4, 4),
     }
 
     private class Data(
@@ -79,20 +81,24 @@ class TodayWidget : AppWidgetProvider() {
     )
 
     companion object {
-        // (row, icon, text) and (chip, text, bar), in screen order.
+        // (row, icon, text) and (chip, text, bar, minus), in screen order.
         private val TASK_IDS = arrayOf(
             intArrayOf(R.id.w_task1, R.id.w_task1_icon, R.id.w_task1_text),
             intArrayOf(R.id.w_task2, R.id.w_task2_icon, R.id.w_task2_text),
             intArrayOf(R.id.w_task3, R.id.w_task3_icon, R.id.w_task3_text),
+            intArrayOf(R.id.w_task4, R.id.w_task4_icon, R.id.w_task4_text),
         )
         private val HABIT_IDS = arrayOf(
-            intArrayOf(R.id.w_habit1, R.id.w_habit1_text, R.id.w_habit1_bar),
-            intArrayOf(R.id.w_habit2, R.id.w_habit2_text, R.id.w_habit2_bar),
-            intArrayOf(R.id.w_habit3, R.id.w_habit3_text, R.id.w_habit3_bar),
-            intArrayOf(R.id.w_habit4, R.id.w_habit4_text, R.id.w_habit4_bar),
+            intArrayOf(R.id.w_habit1, R.id.w_habit1_text, R.id.w_habit1_bar, R.id.w_habit1_minus),
+            intArrayOf(R.id.w_habit2, R.id.w_habit2_text, R.id.w_habit2_bar, R.id.w_habit2_minus),
+            intArrayOf(R.id.w_habit3, R.id.w_habit3_text, R.id.w_habit3_bar, R.id.w_habit3_minus),
+            intArrayOf(R.id.w_habit4, R.id.w_habit4_text, R.id.w_habit4_bar, R.id.w_habit4_minus),
         )
 
-        private const val REQ_ADD_TASK = 2 // Notifier.openApp uses 1
+        // Activity requests (Notifier.openApp uses 1).
+        private const val REQ_ADD_TASK = 2
+        private const val REQ_OPEN_TASKS = 3
+        private const val REQ_OPEN_HABITS = 4
         private val TRACK = Color.parseColor("#33283F") // surface_high
 
         // Below these sizes (dp) the smaller layouts are used.
@@ -135,7 +141,7 @@ class TodayWidget : AppWidgetProvider() {
                 // Same as the floating counter: without a hard limit the ring fills toward 100.
                 ringMax = if (limitOn) limit else 100,
                 limitOn = limitOn,
-                tasks = store.widgetTasks(3, dayStart),
+                tasks = store.widgetTasks(Size.LARGE.tasks, dayStart),
                 tasksLeft = store.tasksLeft(),
                 habits = store.habitsToday(today),
             )
@@ -176,54 +182,52 @@ class TodayWidget : AppWidgetProvider() {
             )
             if (size == Size.SMALL) return v
 
+            v.setOnClickPendingIntent(R.id.w_add, openIntent(ctx, MainActivity.ACTION_ADD_TASK, REQ_ADD_TASK))
+
+            // Large has 4 rows for habits (2 per row) and tasks together; medium 2 tasks + 1 habit row.
+            val shownHabits = minOf(d.habits.size, size.habits)
+            val taskRows = if (size == Size.LARGE) size.tasks - (shownHabits + 1) / 2 else size.tasks
             if (size == Size.LARGE) {
-                v.setTextViewText(R.id.w_summary, summary(d))
-                v.setOnClickPendingIntent(R.id.w_add, addTaskIntent(ctx))
+                val habitsHead = if (shownHabits == 0) View.GONE else View.VISIBLE
+                v.setViewVisibility(R.id.w_habits_head, habitsHead)
+                v.setViewVisibility(R.id.w_habits, habitsHead)
+                v.setViewVisibility(R.id.w_habit_row2, if (shownHabits > 2) View.VISIBLE else View.GONE)
+                v.setTextViewText(R.id.w_habits_head, "Habits · ${d.habits.count { it.done }} of ${d.habits.size} done  ›")
+                v.setOnClickPendingIntent(R.id.w_habits_head, openIntent(ctx, MainActivity.ACTION_OPEN_HABITS, REQ_OPEN_HABITS))
+                v.setTextViewText(R.id.w_tasks_head, if (d.tasksLeft == 0) "Tasks · all done  ›" else "Tasks · ${d.tasksLeft} left  ›")
+                v.setOnClickPendingIntent(R.id.w_tasks_head, openIntent(ctx, MainActivity.ACTION_OPEN_TASKS, REQ_OPEN_TASKS))
             }
 
-            val open = d.tasks.count { !it.done }
             for (i in 0 until size.tasks) {
                 val (row, icon, text) = TASK_IDS[i].let { Triple(it[0], it[1], it[2]) }
-                // Medium has one row: only an open task belongs there.
-                val t = d.tasks.getOrNull(i)?.takeIf { !it.done || size == Size.LARGE }
+                val t = if (i < taskRows) d.tasks.getOrNull(i) else null
                 if (t == null) {
                     v.setViewVisibility(row, View.GONE)
                     continue
                 }
                 v.setViewVisibility(row, View.VISIBLE)
+                // A tap ticks an open task and unticks one done today.
+                val action = if (t.done) ActionReceiver.ACTION_UNTICK_TASK else ActionReceiver.ACTION_TICK_TASK
                 if (t.done) {
-                    // Finished today: crossed out and dimmed; a tap opens the app (untick it there).
+                    // Finished today: crossed out and dimmed.
                     val struck = SpannableString(t.title)
                     struck.setSpan(StrikethroughSpan(), 0, struck.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     v.setImageViewResource(icon, R.drawable.ic_w_done)
                     v.setTextViewText(text, struck)
                     v.setTextColor(text, OverlayStyle.TEXT_MUTED_APP)
-                    v.setContentDescription(row, "Done today: ${t.title}")
-                    v.setOnClickPendingIntent(row, Notifier.openApp(ctx))
+                    v.setContentDescription(row, "Done today: ${t.title}. Tap to untick.")
                 } else {
                     v.setImageViewResource(icon, if (t.starred) R.drawable.ic_w_star else R.drawable.ic_w_circle)
                     v.setTextViewText(text, t.title)
                     v.setTextColor(text, OverlayStyle.CHALK)
                     v.setContentDescription(row, "Tick task: ${t.title}")
-                    v.setOnClickPendingIntent(
-                        row,
-                        Notifier.broadcast(ctx, ActionReceiver.ACTION_TICK_TASK, 3000 + i, t.id, ActionReceiver.SRC_WIDGET),
-                    )
                 }
+                v.setOnClickPendingIntent(row, Notifier.broadcast(ctx, action, 3000 + i, t.id, ActionReceiver.SRC_WIDGET))
             }
-            v.setViewVisibility(R.id.w_empty, if (open == 0) View.VISIBLE else View.GONE)
-            v.setTextViewText(
-                R.id.w_empty,
-                when {
-                    d.habits.isNotEmpty() && d.habits.all { it.done } -> "All done today. Nice."
-                    size == Size.LARGE && d.habits.isEmpty() -> "Nothing planned. Tap + to add a task."
-                    else -> "No tasks left. Nice."
-                },
-            )
+            v.setViewVisibility(R.id.w_empty, if (d.tasks.isEmpty()) View.VISIBLE else View.GONE)
 
-            v.setViewVisibility(R.id.w_habits, if (d.habits.isEmpty()) View.GONE else View.VISIBLE)
             for (i in 0 until size.habits) {
-                val (chip, text, bar) = HABIT_IDS[i].let { Triple(it[0], it[1], it[2]) }
+                val (chip, text, bar, minus) = HABIT_IDS[i]
                 val h = d.habits.getOrNull(i)
                 if (h == null) {
                     v.setViewVisibility(chip, View.GONE)
@@ -232,7 +236,7 @@ class TodayWidget : AppWidgetProvider() {
                 v.setViewVisibility(chip, View.VISIBLE)
                 val label = when {
                     h.done -> "✓ ${h.name}"
-                    h.multi -> "${h.name} ${h.count}/${h.target}"
+                    h.multi -> "${h.count}/${h.target} ${h.name}" // count first: a long name can't hide it
                     else -> h.name
                 }
                 v.setTextViewText(text, label)
@@ -245,10 +249,23 @@ class TodayWidget : AppWidgetProvider() {
                 } else {
                     v.setViewVisibility(bar, View.GONE)
                 }
+                // "−" takes one back (a stray tap) once a several-times habit has a count.
+                if (h.multi && h.count > 0) {
+                    v.setViewVisibility(minus, View.VISIBLE)
+                    v.setInt(minus, "setColorFilter", if (h.done) OverlayStyle.BRINJAL else OverlayStyle.CHALK)
+                    v.setContentDescription(minus, "${h.name}: one less")
+                    v.setOnClickPendingIntent(
+                        minus,
+                        Notifier.broadcast(ctx, ActionReceiver.ACTION_HABIT_MINUS, 3200 + i, h.id, ActionReceiver.SRC_WIDGET),
+                    )
+                } else {
+                    v.setViewVisibility(minus, View.GONE)
+                }
                 v.setContentDescription(
                     chip,
                     when {
-                        h.done -> "${h.name}, done today"
+                        h.done && h.multi -> "${h.name}, done today"
+                        h.done -> "${h.name}, done today. Tap to untick."
                         h.multi -> "${h.name}, ${h.count} of ${h.target}. Tap to add one."
                         else -> "${h.name}. Tap to tick."
                     },
@@ -261,22 +278,12 @@ class TodayWidget : AppWidgetProvider() {
             return v
         }
 
-        private fun summary(d: Data): String {
-            val tasks = when (d.tasksLeft) {
-                0 -> "No tasks left"
-                1 -> "1 task left"
-                else -> "${d.tasksLeft} tasks left"
-            }
-            if (d.habits.isEmpty()) return tasks
-            return "$tasks · ${d.habits.count { it.done }}/${d.habits.size} habits"
-        }
-
-        /** Opens the app on Tasks with the add box focused (see MainActivity.ACTION_ADD_TASK). */
-        private fun addTaskIntent(ctx: Context): PendingIntent {
+        /** Opens the app with [action]: Tasks with the add box, or a tab (see MainActivity.takeLaunchIntent). */
+        private fun openIntent(ctx: Context, action: String, request: Int): PendingIntent {
             val i = Intent(ctx, MainActivity::class.java)
-                .setAction(MainActivity.ACTION_ADD_TASK)
+                .setAction(action)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            return PendingIntent.getActivity(ctx, REQ_ADD_TASK, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            return PendingIntent.getActivity(ctx, request, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
         // ------------------------------------------------------------------ ring image

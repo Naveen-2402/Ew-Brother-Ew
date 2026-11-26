@@ -11,8 +11,8 @@
     <!-- Home screen widget (layouts widget_today*.xml) -->
     <style name="WidgetTaskRow">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">34dp</item>
-        <item name="android:layout_marginTop">5dp</item>
+        <item name="android:layout_height">30dp</item>
+        <item name="android:layout_marginTop">4dp</item>
         <item name="android:background">@drawable/widget_row_bg</item>
         <item name="android:gravity">center_vertical</item>
         <item name="android:orientation">horizontal</item>
@@ -38,17 +38,39 @@
         <item name="android:textSize">13sp</item>
     </style>
 
+    <!-- "Habits · 2 of 4 done ›" / "Tasks · 3 left ›": tap opens that tab. -->
+    <style name="WidgetSectionHead">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">22dp</item>
+        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">2dp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:textColor">@color/muted</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <!-- Chip: name (and bar) on the left, "−" on the right for habits done several times a day. -->
     <style name="WidgetHabitChip">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1</item>
-        <item name="android:layout_height">38dp</item>
+        <item name="android:layout_height">30dp</item>
         <item name="android:layout_marginEnd">6dp</item>
         <item name="android:background">@drawable/widget_chip_bg</item>
-        <item name="android:gravity">center</item>
-        <item name="android:orientation">vertical</item>
-        <item name="android:paddingStart">8dp</item>
-        <item name="android:paddingEnd">8dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingStart">12dp</item>
+        <item name="android:paddingEnd">4dp</item>
         <item name="android:visibility">gone</item>
+    </style>
+
+    <style name="WidgetHabitBody">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
     </style>
 
     <style name="WidgetHabitText">
@@ -63,12 +85,20 @@
     <style name="WidgetHabitBar" parent="@android:style/Widget.ProgressBar.Horizontal">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">3dp</item>
-        <item name="android:layout_marginTop">4dp</item>
-        <item name="android:layout_marginStart">4dp</item>
-        <item name="android:layout_marginEnd">4dp</item>
+        <item name="android:layout_marginTop">3dp</item>
+        <item name="android:layout_marginEnd">6dp</item>
         <item name="android:progressDrawable">@drawable/widget_progress</item>
         <item name="android:indeterminate">false</item>
         <item name="android:max">1</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
+    <style name="WidgetHabitMinus">
+        <item name="android:layout_width">26dp</item>
+        <item name="android:layout_height">26dp</item>
+        <item name="android:padding">5dp</item>
+        <item name="android:src">@drawable/ic_w_minus</item>
+        <item name="android:contentDescription">One less</item>
         <item name="android:visibility">gone</item>
     </style>
 
