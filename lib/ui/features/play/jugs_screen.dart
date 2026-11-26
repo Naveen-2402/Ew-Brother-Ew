@@ -201,7 +201,7 @@ class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> 
                     const SizedBox(height: 10),
                     AnimatedSize(
                       duration: const Duration(milliseconds: 200),
-                      child: _tip(c) == null ? const SizedBox(width: double.infinity) : _tip(c),
+                      child: _tip(c) ?? const SizedBox(width: double.infinity),
                     ),
                     Expanded(child: _jugs(lv, c)),
                     const SizedBox(height: 12),

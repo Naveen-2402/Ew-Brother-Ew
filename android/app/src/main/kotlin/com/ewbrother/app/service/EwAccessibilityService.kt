@@ -731,6 +731,14 @@ class EwAccessibilityService : AccessibilityService() {
     private val frontCheck = object : Runnable {
         override fun run() {
             if (!isReelApp(foreground)) return
+            // While our full-screen overlay ("What is your goal?", pause, block) holds focus, no app
+            // window is active and the window list can fall back to the launcher behind it. That
+            // looked like "left": the overlay closed and the next scroll skipped the goal screen.
+            // Wait until the overlay is gone, then look (without using up a re-check).
+            if (screen.isShowing) {
+                mainHandler.postDelayed(this, OVERLAY_WAIT_MS)
+                return
+            }
             val front = frontApp()
             if (front != null && front != foreground) {
                 dbg("re-check: ${short(foreground)} left, now ${short(front)}")
@@ -927,6 +935,7 @@ class EwAccessibilityService : AccessibilityService() {
         private const val LIMIT_PAUSE_MS = 30_000L
         private const val FOCUS_CHECK_MS = 15_000L
         private const val FRONT_CHECK_MS = 800L
+        private const val OVERLAY_WAIT_MS = 1_000L
         private const val SRC_SCROLL = "scroll"
         private const val SRC_POLL = "check"
         private const val DEBUG_LINES = 80

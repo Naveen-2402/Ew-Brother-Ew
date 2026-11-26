@@ -220,7 +220,7 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
                     const SizedBox(height: 14),
                     AnimatedSize(
                       duration: const Duration(milliseconds: 200),
-                      child: tip == null ? const SizedBox(width: double.infinity) : tip,
+                      child: tip ?? const SizedBox(width: double.infinity),
                     ),
                     Expanded(
                       child: Center(
