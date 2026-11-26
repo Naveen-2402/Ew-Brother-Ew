@@ -46,7 +46,6 @@ ew_brother_ew/
   test/          unit tests for day logic, score, date helpers, games and puzzles (levels 1-300)
 SandBox/BUILD_ON_EC2.md  exact build commands, then a full uninstall of the build tools
 SandBox/verify.sh        one-shot check on EC2: versions, secrets, analyze, test, build, APK
-project_state.json  decisions and pinned versions
 ```
 
 ## Build
