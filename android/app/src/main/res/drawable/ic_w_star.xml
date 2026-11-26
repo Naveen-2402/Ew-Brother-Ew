@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Starred (top 3) task. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="@color/haldi" android:strokeWidth="2" android:fillColor="#00000000"
+        android:pathData="M12,3a9,9 0,1 1,0 18a9,9 0,1 1,0 -18z" />
+    <path android:fillColor="@color/haldi"
+        android:pathData="M12,7.2l1.35,2.75l3.03,0.44l-2.19,2.13l0.52,3.02L12,14.12l-2.71,1.42l0.52,-3.02L7.62,10.39l3.03,-0.44z" />
+</vector>

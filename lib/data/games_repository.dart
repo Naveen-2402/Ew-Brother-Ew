@@ -16,6 +16,36 @@ class GamesRepository {
   static const seriesBest = 'game_series_best';
   static const riddlesSolved = 'game_riddles_solved';
 
+  /// Stars per level for the endless puzzles (see domain/puzzles/progress.dart).
+  static const iceStars = 'game_ice_stars';
+  static const jugsStars = 'game_jugs_stars';
+  static const towersStars = 'game_towers_stars';
+  static const makeStars = 'game_make_stars';
+
+  Future<String> getText(String key) async {
+    if (!_db.isOpen) return '';
+    try {
+      final rows = await _db.db.query('settings', columns: ['value'], where: 'key = ?', whereArgs: [key]);
+      if (rows.isEmpty) return '';
+      return rows.first['value'] as String? ?? '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<void> setText(String key, String value) async {
+    if (!_db.isOpen) return;
+    try {
+      await _db.db.insert(
+        'settings',
+        {'key': key, 'value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {
+      // Database busy or closed for a restore: progress just isn't saved this time.
+    }
+  }
+
   Future<int> get(String key) async {
     if (!_db.isOpen) return 0;
     try {

@@ -41,7 +41,7 @@ class NativeBridge {
   static const _channel = MethodChannel('ew/native');
   final _events = StreamController<String>.broadcast();
 
-  /// "reelCounted", "dataChanged", "settingsChanged", "serviceChanged".
+  /// "reelCounted", "dataChanged", "settingsChanged", "serviceChanged", "launchAction".
   Stream<String> get events => _events.stream;
 
   Future<String> dbPath() async {
@@ -88,6 +88,17 @@ class NativeBridge {
 
   /// Tell the service, alarms, widget and status notification that settings changed.
   Future<void> settingsChanged() => _call('settingsChanged');
+
+  /// What the home screen widget opened the app for ("addTask"), handed out once; null if nothing.
+  Future<String?> takeLaunchAction() async {
+    try {
+      return await _channel.invokeMethod<String>('takeLaunchAction');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
 
   /// Tasks/habits changed: refresh widget and reminder alarms.
   Future<void> dataChanged() => _call('dataChanged');

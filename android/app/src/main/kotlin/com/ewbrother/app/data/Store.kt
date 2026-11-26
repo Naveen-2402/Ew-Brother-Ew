@@ -156,6 +156,26 @@ class Store(context: Context) {
 
     fun topTask(): String? = openTasks(1).firstOrNull()?.title
 
+    data class WidgetTask(val id: Long, val title: String, val starred: Boolean, val done: Boolean)
+
+    /**
+     * For the home screen widget: open tasks in the same order as [openTasks], then tasks finished
+     * since [dayStart] (shown crossed out, so a tick on the widget visibly lands).
+     */
+    fun widgetTasks(limit: Int, dayStart: Long): List<WidgetTask> {
+        val out = ArrayList<WidgetTask>()
+        db.rawQuery(
+            "SELECT id, title, is_top3, is_done FROM tasks WHERE is_done = 0 OR done_at >= ? " +
+                "ORDER BY is_done ASC, done_at DESC, is_top3 DESC, position ASC, id ASC LIMIT ?",
+            arrayOf(dayStart.toString(), limit.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(WidgetTask(c.getLong(0), c.getString(1), c.getInt(2) == 1, c.getInt(3) == 1))
+            }
+        }
+        return out
+    }
+
     fun tasksLeft(): Int =
         db.rawQuery("SELECT COUNT(*) FROM tasks WHERE is_done = 0", null)
             .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
@@ -164,12 +184,6 @@ class Store(context: Context) {
         // Only open tasks: an old notification's "Done" must not move the finish time of a done task.
         db.execSQL("UPDATE tasks SET is_done = 1, done_at = ? WHERE id = ? AND is_done = 0", arrayOf<Any>(now, id))
     }
-
-    fun tasksDoneBetween(start: Long, end: Long): Int =
-        db.rawQuery(
-            "SELECT COUNT(*) FROM task_log WHERE done_at >= ? AND done_at < ?",
-            arrayOf(start.toString(), end.toString()),
-        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
     // ---------- habits ----------
 

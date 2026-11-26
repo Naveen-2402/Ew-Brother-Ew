@@ -203,7 +203,6 @@ class StatsViewModel extends ChangeNotifier {
   }
 
   int get total => records.fold(0, (s, r) => s + value(r));
-  int get previousTotal => previous.fold(0, (s, r) => s + value(r));
 
   int get average {
     final t = _tracked(records);

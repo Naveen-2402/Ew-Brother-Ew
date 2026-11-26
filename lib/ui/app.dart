@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../core/native_bridge.dart';
 import 'app_controller.dart';
 import 'core/theme.dart';
 import 'features/habits/habits_screen.dart';
@@ -79,11 +82,27 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
   late final Animation<Offset> _slide = Tween(begin: const Offset(0, 0.018), end: Offset.zero)
       .animate(CurvedAnimation(parent: _enter, curve: Curves.easeOutCubic));
   late int _shown = _tab.value;
+  late final NativeBridge _bridge = context.read<NativeBridge>();
+  StreamSubscription<String>? _events;
 
   @override
   void initState() {
     super.initState();
     _tab.addListener(_onTab);
+    // The widget's "+" opens the app on Tasks with the add box focused.
+    _events = _bridge.events.listen((e) {
+      if (e == 'launchAction') _checkLaunch();
+    });
+    _checkLaunch(); // cold start from the widget
+  }
+
+  Future<void> _checkLaunch() async {
+    final action = await _bridge.takeLaunchAction();
+    if (!mounted || action != 'addTask') return;
+    // Close anything pushed on top (settings, a game) so Tasks is what you see.
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _tab.value = 1;
+    requestQuickAdd();
   }
 
   void _onTab() {
@@ -96,6 +115,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     _tab.removeListener(_onTab);
+    _events?.cancel();
     _enter.dispose();
     super.dispose();
   }

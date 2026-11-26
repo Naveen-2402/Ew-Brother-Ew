@@ -211,14 +211,6 @@ class EwDatabase private constructor(context: Context) :
                 instance ?: EwDatabase(context).also { instance = it }
             }
 
-        /** Used by backup import: close so the file can be replaced. */
-        fun closeInstance() {
-            synchronized(lock) {
-                instance?.close()
-                instance = null
-            }
-        }
-
         /** Triggers this app creates; a backup with any other trigger is refused. */
         val KNOWN_TRIGGERS = setOf("trg_task_done", "trg_task_insert_done", "trg_task_rename")
 

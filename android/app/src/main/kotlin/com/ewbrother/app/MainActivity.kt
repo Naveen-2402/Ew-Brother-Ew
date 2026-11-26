@@ -7,6 +7,7 @@ import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -35,6 +36,28 @@ class MainActivity : FlutterActivity() {
     private val main = Handler(Looper.getMainLooper())
     private var pendingBackup: MethodChannel.Result? = null
 
+    /** A request from outside (widget "+"), collected by Flutter with "takeLaunchAction". */
+    private var launchAction: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) takeLaunchIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // App already open: tell Flutter now (on a cold start it asks once its UI is up).
+        if (takeLaunchIntent(intent)) notifyFlutter("launchAction")
+    }
+
+    private fun takeLaunchIntent(i: Intent?): Boolean {
+        if (i?.action != ACTION_ADD_TASK) return false
+        // Reopened from Recents: the old widget intent comes back; don't open "add task" again.
+        if ((i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false
+        launchAction = "addTask"
+        return true
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
@@ -55,6 +78,10 @@ class MainActivity : FlutterActivity() {
                 result.success(EwDatabase.get(this).writableDatabase.path)
             }
             "permissions" -> result.success(permissions())
+            "takeLaunchAction" -> {
+                result.success(launchAction)
+                launchAction = null
+            }
             "openAccessibility" -> result.success(open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
             "openUsageAccess" -> result.success(open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)))
             "requestNotifications" -> {
@@ -354,6 +381,9 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "ew/native"
+
+        /** Widget "+": open on Tasks with the add box focused. */
+        const val ACTION_ADD_TASK = "com.ewbrother.app.ADD_TASK"
         private const val REQ_EXPORT = 41
         private const val REQ_IMPORT = 42
         private const val REQ_NOTIF = 7

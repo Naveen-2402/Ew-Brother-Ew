@@ -6,8 +6,6 @@ class SettingsKeys {
   static const monitorOn = 'monitor_on';
   static const bubbleOn = 'bubble_on';
   static const bubbleSize = 'bubble_size';
-  static const bubbleX = 'bubble_x';
-  static const bubbleY = 'bubble_y';
   static const intervalInstagram = 'interval_instagram';
   static const intervalYoutube = 'interval_youtube';
   static const pauseSeconds = 'pause_seconds';

@@ -3,11 +3,16 @@ import 'package:provider/provider.dart';
 
 import '../../../data/games_repository.dart';
 import '../../../domain/games.dart';
+import '../../../domain/puzzles/progress.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
+import 'ice_slide_screen.dart';
+import 'jugs_screen.dart';
+import 'make_number_screen.dart';
 import 'math_sprint_screen.dart';
 import 'riddles_screen.dart';
 import 'series_screen.dart';
+import 'towers_screen.dart';
 
 /// The Play tab: short brain games to reach for instead of another reel.
 class PlayScreen extends StatefulWidget {
@@ -21,6 +26,10 @@ class _PlayScreenState extends State<PlayScreen> {
   int _sprint = 0;
   int _series = 0;
   int _solved = 0;
+  LevelProgress _ice = LevelProgress.parse('');
+  LevelProgress _jugs = LevelProgress.parse('');
+  LevelProgress _towers = LevelProgress.parse('');
+  LevelProgress _make = LevelProgress.parse('');
 
   @override
   void initState() {
@@ -33,11 +42,19 @@ class _PlayScreenState extends State<PlayScreen> {
     final sprint = await repo.get(GamesRepository.sprintBest);
     final series = await repo.get(GamesRepository.seriesBest);
     final mask = await repo.get(GamesRepository.riddlesSolved);
+    final ice = await repo.getText(GamesRepository.iceStars);
+    final jugs = await repo.getText(GamesRepository.jugsStars);
+    final towers = await repo.getText(GamesRepository.towersStars);
+    final make = await repo.getText(GamesRepository.makeStars);
     if (!mounted) return;
     setState(() {
       _sprint = sprint;
       _series = series;
       _solved = solvedCount(mask);
+      _ice = LevelProgress.parse(ice);
+      _jugs = LevelProgress.parse(jugs);
+      _towers = LevelProgress.parse(towers);
+      _make = LevelProgress.parse(make);
     });
   }
 
@@ -66,8 +83,54 @@ class _PlayScreenState extends State<PlayScreen> {
               style: context.type.bodyMedium?.copyWith(color: c.muted),
             ),
           ),
+          const _Section('Endless puzzles'),
           FadeSlideIn(
             index: 0,
+            child: _GameCard(
+              icon: Icons.ac_unit_rounded,
+              color: c.shorts,
+              title: 'Ice Slide',
+              body: 'Slide on ice and stop on the flag. The obvious move is never the answer.',
+              stat: _endlessStat(_ice),
+              onTap: () => _open(const IceSlideScreen()),
+            ),
+          ),
+          FadeSlideIn(
+            index: 1,
+            child: _GameCard(
+              icon: Icons.water_drop_rounded,
+              color: c.good,
+              title: 'Jugs',
+              body: 'Measure an exact amount with jugs that have no markings.',
+              stat: _endlessStat(_jugs),
+              onTap: () => _open(const JugsScreen()),
+            ),
+          ),
+          FadeSlideIn(
+            index: 2,
+            child: _GameCard(
+              icon: Icons.apartment_rounded,
+              color: c.warn,
+              title: 'Towers',
+              body: 'Pure logic: place the towers so each edge sees the right number. One answer, no guessing.',
+              stat: _endlessStat(_towers),
+              onTap: () => _open(const TowersScreen()),
+            ),
+          ),
+          FadeSlideIn(
+            index: 3,
+            child: _GameCard(
+              icon: Icons.calculate_rounded,
+              color: c.insta,
+              title: 'Make the Number',
+              body: 'Combine every number with + − × ÷ to hit the target exactly.',
+              stat: _endlessStat(_make),
+              onTap: () => _open(const MakeNumberScreen()),
+            ),
+          ),
+          const _Section('Quick games'),
+          FadeSlideIn(
+            index: 4,
             child: _GameCard(
               icon: Icons.bolt_rounded,
               color: c.warn,
@@ -78,7 +141,7 @@ class _PlayScreenState extends State<PlayScreen> {
             ),
           ),
           FadeSlideIn(
-            index: 1,
+            index: 5,
             child: _GameCard(
               icon: Icons.timeline_rounded,
               color: c.shorts,
@@ -89,7 +152,7 @@ class _PlayScreenState extends State<PlayScreen> {
             ),
           ),
           FadeSlideIn(
-            index: 2,
+            index: 6,
             child: _GameCard(
               icon: Icons.psychology_alt_rounded,
               color: c.insta,
@@ -101,6 +164,23 @@ class _PlayScreenState extends State<PlayScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+String _endlessStat(LevelProgress p) =>
+    p.solvedCount == 0 ? 'Start at level 1' : 'Continue at level ${p.unlocked}  ·  ${p.totalStars} ★';
+
+class _Section extends StatelessWidget {
+  const _Section(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 2),
+      child: Text(title.toUpperCase(), style: ewText(12, 680, color: context.ew.muted, letterSpacing: 1.1)),
     );
   }
 }

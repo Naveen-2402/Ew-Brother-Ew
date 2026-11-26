@@ -15,8 +15,9 @@ Android only (minSdk 26, targetSdk 36, so Android 8 and newer). Works on any And
 | Tasks | Quick add, top 3 stars, repeat daily, reminders (once at a date and time, or daily for repeating tasks, with a Done button on the notification), swipe right to finish, swipe left to delete, drag to reorder. |
 | Habits | One tap to tick today, or several times a day (e.g. 8 glasses of water: each tap adds one, done at 8 whenever you do them). Reminders: off, once, or every 15 min to 3 h within a time range; range reminders stay quiet when you're on track and stop once it's done. 7-day strip, streaks, and a history sheet per habit (current and best streak, last 30 days, total, 5-week calendar). |
 | Stats and history | 7 / 30 / 90 days, 1 year or any custom range. Look at reels (both apps or one), screen time, habits or tasks. Totals, daily average, change against the previous period, best and worst day, and a day-by-day list. Tap any day or bar for its full details. |
-| Play | A tab of short brain games to reach for instead of the feed: **Math Sprint** (60 s of mental arithmetic that gets harder), **What comes next** (10 number patterns), **Think different** (lateral-thinking and logic puzzles with hints). Best scores are kept on the phone. |
-| Extras | Home-screen widget, Quick Settings tile and status notification with pause/resume (both ask you to unlock first when the phone is locked), morning top 3, evening habit check, Sunday summary, backup and restore to a file. |
+| Play | Brain games to reach for instead of the feed. **Endless puzzles** with numbered levels, 3 stars per level and a level picker: **Ice Slide** (slide on ice and stop on the flag; snow from level 8, holes from 20, arrows from 35, cracked ice from 50), **Jugs** (measure an exact amount with fill, empty and pour; a third jug from 15, "share" levels with no tap from 20), **Towers** (logic grid: place towers so each edge sees the right number; 4x4 up to 6x6, always exactly one answer, notes mode) and **Make the Number** (combine every number with + − × ÷ to hit the target; from level 5 + and − alone never work). Every level comes from a fixed seed (level N is always the same puzzle) and is checked by a solver. **Quick games**: **Math Sprint**, **What comes next**, **Think different** (riddles with hints). Progress is kept on the phone. |
+| Home-screen widget | Reels today as a progress ring (same colours and limit as the floating counter), habit chips (tap to tick, a thin bar for multi-count habits like water), your top 3 tasks (tap to tick, starred ones marked; tasks finished today stay crossed out) and a **+** that opens Tasks ready to type. Resize it: 4x3 shows everything, 4x2 the ring, top task and habits, 2x2 just the ring. |
+| Extras | Quick Settings tile and status notification with pause/resume (both ask you to unlock first when the phone is locked), morning top 3, evening habit check, Sunday summary, backup and restore to a file. |
 
 ## How it works
 
@@ -42,7 +43,7 @@ ew_brother_ew/
     overlay/     pause screen, bubble, mascot and ring views
     notify/      notifications, alarms, boot and action receivers
     widget/ tile/ usage/
-  test/          unit tests for day logic, score and date helpers
+  test/          unit tests for day logic, score, date helpers, games and puzzles (levels 1-300)
 SandBox/BUILD_ON_EC2.md  exact build commands, then a full uninstall of the build tools
 SandBox/verify.sh        one-shot check on EC2: versions, secrets, analyze, test, build, APK
 project_state.json  decisions and pinned versions
