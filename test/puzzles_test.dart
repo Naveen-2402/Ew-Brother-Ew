@@ -6,6 +6,7 @@ import 'package:ew_brother_ew/domain/puzzles/level_rng.dart';
 import 'package:ew_brother_ew/domain/puzzles/make_number.dart';
 import 'package:ew_brother_ew/domain/puzzles/progress.dart';
 import 'package:ew_brother_ew/domain/puzzles/towers.dart';
+import 'package:ew_brother_ew/domain/puzzles/twin_walkers.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const levels = 300;
@@ -46,6 +47,28 @@ int? jugsShortest(JugsLevel lv) {
       if (n == null || dist.containsKey(key(n))) continue;
       dist[key(n)] = dist[key(cur)]! + 1;
       q.add(n);
+    }
+  }
+  return null;
+}
+
+/// Independent shortest-path check for Twin Walkers (forward search, does not reuse
+/// TwinBoards.solve or distancesToGoal). State = upper cell * cells + lower cell.
+int? twinShortest(TwinLevel lv) {
+  final b = lv.boards;
+  final n = b.cells;
+  final start = lv.topStart * n + lv.bottomStart;
+  final dist = <int, int>{start: 0};
+  final q = Queue<int>()..add(start);
+  while (q.isNotEmpty) {
+    final cur = q.removeFirst();
+    if (b.solved(cur ~/ n, cur % n)) return dist[cur];
+    for (final d in Dir.values) {
+      final m = b.move(cur ~/ n, cur % n, d);
+      final next = m.top * n + m.bottom;
+      if (m.pit || next == cur || dist.containsKey(next)) continue;
+      dist[next] = dist[cur]! + 1;
+      q.add(next);
     }
   }
   return null;
@@ -388,6 +411,108 @@ void main() {
         expect(a.numbers, b.numbers);
         expect(a.target, b.target);
       }
+    });
+  });
+
+  group('twin walkers', () {
+    test('every level is solvable, its solution works and par is the true minimum', () {
+      for (var level = 1; level <= levels; level++) {
+        final lv = TwinGenerator.generate(level);
+        final b = lv.boards;
+        expect(lv.level, level);
+        expect(b.top[lv.topStart], TwinCell.floor, reason: 'level $level');
+        expect(b.bottom[lv.bottomStart], TwinCell.floor, reason: 'level $level');
+        expect(b.top[b.topRing], TwinCell.floor, reason: 'level $level');
+        expect(b.bottom[b.bottomRing], TwinCell.floor, reason: 'level $level');
+        expect(lv.topStart != b.topRing && lv.bottomStart != b.bottomRing, isTrue, reason: 'level $level starts on a ring');
+        expect(lv.par, greaterThan(0), reason: 'level $level');
+
+        var top = lv.topStart;
+        var bottom = lv.bottomStart;
+        for (final d in lv.solution) {
+          final m = b.move(top, bottom, d);
+          expect(m.pit, isFalse, reason: 'level $level pit');
+          expect(m.top != top || m.bottom != bottom, isTrue, reason: 'level $level no-op move');
+          top = m.top;
+          bottom = m.bottom;
+        }
+        expect(b.solved(top, bottom), isTrue, reason: 'level $level solution ends on both rings');
+        expect(twinShortest(lv), lv.par, reason: 'level $level par');
+      }
+    }, timeout: _slow);
+
+    test('levels are the same every time', () {
+      for (final level in [1, 22, 45, 180]) {
+        final a = TwinGenerator.generate(level);
+        final b = TwinGenerator.generate(level);
+        expect(a.boards.top, b.boards.top);
+        expect(a.boards.bottom, b.boards.bottom);
+        expect(a.boards.mirror, b.boards.mirror);
+        expect((a.topStart, a.bottomStart), (b.topStart, b.bottomStart));
+        expect(a.solution, b.solution);
+      }
+    });
+
+    test('from level 3 most levels beat the "walk both to the rings" player', () {
+      var beaten = 0;
+      for (var level = 3; level <= 102; level++) {
+        final lv = TwinGenerator.generate(level);
+        if (!lv.boards.greedySolves(lv.topStart, lv.bottomStart, lv.par * 2 + 4)) beaten++;
+      }
+      expect(beaten, greaterThanOrEqualTo(90));
+    }, timeout: _slow);
+
+    test('gets harder: short first levels, longer solutions later', () {
+      double avg(int from, int to) {
+        var sum = 0;
+        for (var l = from; l <= to; l++) {
+          sum += TwinGenerator.generate(l).par;
+        }
+        return sum / (to - from + 1);
+      }
+
+      expect(TwinGenerator.generate(1).par, lessThanOrEqualTo(6));
+      expect(avg(41, 60), greaterThan(avg(1, 20) + 3));
+    }, timeout: _slow);
+
+    test('pits and upside-down boards appear on time', () {
+      bool hasPit(TwinLevel lv) => lv.boards.top.contains(TwinCell.pit) || lv.boards.bottom.contains(TwinCell.pit);
+      for (var level = 1; level < TwinIntro.pits; level++) {
+        expect(hasPit(TwinGenerator.generate(level)), isFalse, reason: 'level $level');
+      }
+      var pits = 0;
+      for (var level = TwinIntro.pits; level < TwinIntro.pits + 20; level++) {
+        if (hasPit(TwinGenerator.generate(level))) pits++;
+      }
+      expect(pits, greaterThanOrEqualTo(10));
+      for (var level = 1; level < TwinIntro.upsideDown; level++) {
+        expect(TwinGenerator.generate(level).boards.mirror, TwinMirror.sideways, reason: 'level $level');
+      }
+      expect(TwinGenerator.generate(TwinIntro.upsideDown).boards.mirror, TwinMirror.upsideDown);
+    }, timeout: _slow);
+
+    test('move rules: mirror, walls hold one orb back, pits stop both', () {
+      // 3x3 boards. Upper orb in the middle (4), lower orb in the middle (4).
+      TwinBoards boards(List<TwinCell> top, List<TwinCell> bottom, TwinMirror m) => TwinBoards(
+            width: 3,
+            height: 3,
+            top: top,
+            bottom: bottom,
+            topRing: 0,
+            bottomRing: 0,
+            mirror: m,
+          );
+      final open = List.filled(9, TwinCell.floor);
+      final s = boards(open, open, TwinMirror.sideways);
+      expect(s.move(4, 4, Dir.right), (top: 5, bottom: 3, pit: false)); // mirrored sideways
+      expect(s.move(4, 4, Dir.up), (top: 1, bottom: 1, pit: false)); // up stays up
+      final u = boards(open, open, TwinMirror.upsideDown);
+      expect(u.move(4, 4, Dir.up), (top: 1, bottom: 7, pit: false)); // every way flips
+      final wall = [...open]..[5] = TwinCell.wall;
+      expect(boards(wall, open, TwinMirror.sideways).move(4, 4, Dir.right), (top: 4, bottom: 3, pit: false));
+      expect(s.move(2, 4, Dir.right), (top: 2, bottom: 3, pit: false)); // the edge holds it too
+      final pit = [...open]..[3] = TwinCell.pit;
+      expect(boards(open, pit, TwinMirror.sideways).move(4, 4, Dir.right), (top: 4, bottom: 4, pit: true));
     });
   });
 }

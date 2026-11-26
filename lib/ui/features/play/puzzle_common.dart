@@ -3,12 +3,15 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/games_repository.dart';
+import '../../../domain/puzzles/ice_slide.dart' show Dir;
 import '../../../domain/puzzles/progress.dart';
 import '../../core/theme.dart';
 
-/// Shared pieces of the endless puzzle screens (Ice Slide, Jugs, Towers, Make the Number):
+/// Shared pieces of the endless puzzle screens (Ice Slide, Jugs, Towers, Make the Number,
+/// Twin Walkers):
 /// saved stars and level switching ([EndlessPuzzle]), the status line, tips, the
-/// Undo / Restart / Hint bar, the win card, the level picker and the how-to-play sheet.
+/// Undo / Restart / Hint bar, the win card, the level picker, the how-to-play sheet and the
+/// arrow pad.
 
 /// Saved stars, the current level, the level picker and the app bar for one endless puzzle.
 /// The screen supplies [starsKey], [gameTitle], [howTo] and [loadLevel]; it calls [saveStars]
@@ -441,4 +444,49 @@ Future<void> showHowToPlay(BuildContext context, {required String title, require
       ),
     ),
   );
+}
+
+IconData arrowIcon(Dir d) => switch (d) {
+      Dir.up => Icons.arrow_upward_rounded,
+      Dir.down => Icons.arrow_downward_rounded,
+      Dir.left => Icons.arrow_back_rounded,
+      Dir.right => Icons.arrow_forward_rounded,
+    };
+
+/// Arrow buttons for anyone who prefers tapping to swiping. The hinted one glows.
+class ArrowPad extends StatelessWidget {
+  const ArrowPad({super.key, required this.onMove, required this.hint, this.verb = 'Slide'});
+
+  final ValueChanged<Dir> onMove;
+  final Dir? hint;
+
+  /// Start of each button's spoken label ("Slide up").
+  final String verb;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ew;
+    Widget b(Dir d) {
+      final lit = hint == d;
+      return Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Material(
+            color: lit ? c.warn.withValues(alpha: 0.25) : c.surfaceHigh,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => onMove(d),
+              child: SizedBox(
+                height: 44,
+                child: Icon(arrowIcon(d), color: lit ? c.warn : c.text, semanticLabel: '$verb ${d.name}'),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(children: [b(Dir.left), b(Dir.up), b(Dir.down), b(Dir.right)]);
+  }
 }

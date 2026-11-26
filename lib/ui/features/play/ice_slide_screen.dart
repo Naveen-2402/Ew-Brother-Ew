@@ -284,7 +284,7 @@ class _IceSlideScreenState extends State<IceSlideScreen> with EndlessPuzzle<IceS
                           : Column(
                               key: const ValueKey('play'),
                               children: [
-                                _Pad(onMove: _move, hint: _hint),
+                                ArrowPad(onMove: _move, hint: _hint),
                                 const SizedBox(height: 10),
                                 PuzzleControls(
                                   onUndo: _history.isEmpty ? null : _undo,
@@ -370,7 +370,7 @@ class _IceSlideScreenState extends State<IceSlideScreen> with EndlessPuzzle<IceS
                       ),
                       child: _hint == null
                           ? null
-                          : Icon(_arrow(_hint!), size: cell * 0.45, color: c.onAccent),
+                          : Icon(arrowIcon(_hint!), size: cell * 0.45, color: c.onAccent),
                     ),
                   ),
                 ),
@@ -416,7 +416,7 @@ class _IceSlideScreenState extends State<IceSlideScreen> with EndlessPuzzle<IceS
             color: c.insta.withValues(alpha: 0.22),
             borderRadius: BorderRadius.circular(cell * 0.3),
           ),
-          child: Icon(_arrow(arrow!), size: cell * 0.6, color: c.insta),
+          child: Icon(arrowIcon(arrow!), size: cell * 0.6, color: c.insta),
         ),
       Tile.ice => const SizedBox.shrink(),
     };
@@ -427,48 +427,6 @@ class _IceSlideScreenState extends State<IceSlideScreen> with EndlessPuzzle<IceS
       height: cell,
       child: Padding(padding: EdgeInsets.all(pad), child: child),
     );
-  }
-}
-
-IconData _arrow(Dir d) => switch (d) {
-      Dir.up => Icons.arrow_upward_rounded,
-      Dir.down => Icons.arrow_downward_rounded,
-      Dir.left => Icons.arrow_back_rounded,
-      Dir.right => Icons.arrow_forward_rounded,
-    };
-
-/// Arrow buttons for anyone who prefers tapping to swiping. The hinted one glows.
-class _Pad extends StatelessWidget {
-  const _Pad({required this.onMove, required this.hint});
-
-  final ValueChanged<Dir> onMove;
-  final Dir? hint;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ew;
-    Widget b(Dir d) {
-      final lit = hint == d;
-      return Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Material(
-            color: lit ? c.warn.withValues(alpha: 0.25) : c.surfaceHigh,
-            borderRadius: BorderRadius.circular(14),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => onMove(d),
-              child: SizedBox(
-                height: 44,
-                child: Icon(_arrow(d), color: lit ? c.warn : c.text, semanticLabel: 'Slide ${d.name}'),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Row(children: [b(Dir.left), b(Dir.up), b(Dir.down), b(Dir.right)]);
   }
 }
 

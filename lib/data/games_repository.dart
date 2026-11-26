@@ -2,7 +2,8 @@ import 'package:sqflite/sqflite.dart';
 
 import 'app_database.dart';
 
-/// Best scores for the Play tab, kept in the settings table under "game_" keys.
+/// Play tab progress (stars per level, solved riddles), kept in the settings table under
+/// "game_" keys.
 ///
 /// Deliberately does NOT go through SettingsRepository: that one tells the counter service,
 /// alarms and widget to reload, which a game score has nothing to do with. The native side
@@ -12,15 +13,18 @@ class GamesRepository {
 
   final AppDatabase _db;
 
-  static const sprintBest = 'game_sprint_best';
-  static const seriesBest = 'game_series_best';
   static const riddlesSolved = 'game_riddles_solved';
+  // Old rows "game_sprint_best" and "game_series_best" (best scores before levels) are no
+  // longer read; they stay in the table, harmless.
 
-  /// Stars per level for the endless puzzles (see domain/puzzles/progress.dart).
+  /// Stars per level for the endless games (see domain/puzzles/progress.dart).
   static const iceStars = 'game_ice_stars';
   static const jugsStars = 'game_jugs_stars';
   static const towersStars = 'game_towers_stars';
   static const makeStars = 'game_make_stars';
+  static const twinStars = 'game_twin_stars';
+  static const sprintStars = 'game_sprint_stars';
+  static const seriesStars = 'game_series_stars';
 
   Future<String> getText(String key) async {
     if (!_db.isOpen) return '';
@@ -55,14 +59,6 @@ class GamesRepository {
     } catch (_) {
       return 0; // a score is never worth an error on screen
     }
-  }
-
-  /// Saves [value] if it beats the stored one. Returns true for a new best.
-  Future<bool> offerBest(String key, int value) async {
-    final current = await get(key);
-    if (value <= current) return false;
-    await set(key, value);
-    return true;
   }
 
   Future<void> set(String key, int value) async {

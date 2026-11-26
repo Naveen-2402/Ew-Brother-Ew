@@ -13,6 +13,7 @@ import 'math_sprint_screen.dart';
 import 'riddles_screen.dart';
 import 'series_screen.dart';
 import 'towers_screen.dart';
+import 'twin_walkers_screen.dart';
 
 /// The Play tab: short brain games to reach for instead of another reel.
 class PlayScreen extends StatefulWidget {
@@ -23,13 +24,14 @@ class PlayScreen extends StatefulWidget {
 }
 
 class _PlayScreenState extends State<PlayScreen> {
-  int _sprint = 0;
-  int _series = 0;
   int _solved = 0;
+  LevelProgress _sprint = LevelProgress.parse('');
+  LevelProgress _series = LevelProgress.parse('');
   LevelProgress _ice = LevelProgress.parse('');
   LevelProgress _jugs = LevelProgress.parse('');
   LevelProgress _towers = LevelProgress.parse('');
   LevelProgress _make = LevelProgress.parse('');
+  LevelProgress _twin = LevelProgress.parse('');
 
   @override
   void initState() {
@@ -39,22 +41,24 @@ class _PlayScreenState extends State<PlayScreen> {
 
   Future<void> _load() async {
     final repo = context.read<GamesRepository>();
-    final sprint = await repo.get(GamesRepository.sprintBest);
-    final series = await repo.get(GamesRepository.seriesBest);
+    final sprint = await repo.getText(GamesRepository.sprintStars);
+    final series = await repo.getText(GamesRepository.seriesStars);
     final mask = await repo.get(GamesRepository.riddlesSolved);
     final ice = await repo.getText(GamesRepository.iceStars);
     final jugs = await repo.getText(GamesRepository.jugsStars);
     final towers = await repo.getText(GamesRepository.towersStars);
     final make = await repo.getText(GamesRepository.makeStars);
+    final twin = await repo.getText(GamesRepository.twinStars);
     if (!mounted) return;
     setState(() {
-      _sprint = sprint;
-      _series = series;
+      _sprint = LevelProgress.parse(sprint);
+      _series = LevelProgress.parse(series);
       _solved = solvedCount(mask);
       _ice = LevelProgress.parse(ice);
       _jugs = LevelProgress.parse(jugs);
       _towers = LevelProgress.parse(towers);
       _make = LevelProgress.parse(make);
+      _twin = LevelProgress.parse(twin);
     });
   }
 
@@ -128,31 +132,42 @@ class _PlayScreenState extends State<PlayScreen> {
               onTap: () => _open(const MakeNumberScreen()),
             ),
           ),
-          const _Section('Quick games'),
           FadeSlideIn(
             index: 4,
+            child: _GameCard(
+              icon: Icons.compare_arrows_rounded,
+              color: c.shorts,
+              title: 'Twin Walkers',
+              body: 'One swipe moves two orbs, one of them mirrored. Use the walls to line them up.',
+              stat: _endlessStat(_twin),
+              onTap: () => _open(const TwinWalkersScreen()),
+            ),
+          ),
+          const _Section('Quick games'),
+          FadeSlideIn(
+            index: 5,
             child: _GameCard(
               icon: Icons.bolt_rounded,
               color: c.warn,
               title: 'Math Sprint',
-              body: '60 seconds of mental maths. Gets harder as you go.',
-              stat: _sprint == 0 ? 'No best yet' : 'Best $_sprint',
+              body: '60 seconds of mental maths per level. Each level a little harder.',
+              stat: _endlessStat(_sprint),
               onTap: () => _open(const MathSprintScreen()),
             ),
           ),
           FadeSlideIn(
-            index: 5,
+            index: 6,
             child: _GameCard(
               icon: Icons.timeline_rounded,
               color: c.shorts,
               title: 'What comes next',
-              body: 'Spot the pattern in 10 number series.',
-              stat: _series == 0 ? 'No best yet' : 'Best $_series / ${SeriesScreen.rounds}',
+              body: 'Spot the pattern in number series, level after level.',
+              stat: _endlessStat(_series),
               onTap: () => _open(const SeriesScreen()),
             ),
           ),
           FadeSlideIn(
-            index: 6,
+            index: 7,
             child: _GameCard(
               icon: Icons.psychology_alt_rounded,
               color: c.insta,

@@ -12,8 +12,9 @@ class SprintQuestion {
   final int answer;
 }
 
-/// Mental-arithmetic questions that get harder as [level] rises (level = correct answers so far).
-/// Every answer is a whole number from 0 to 9999, so it can be typed on the keypad.
+/// Mental-arithmetic questions that get harder as [level] rises (the level's starting step plus
+/// correct answers so far, see [SprintLevels]). Every answer is a whole number from 0 to 9999,
+/// so it can be typed on the keypad.
 class SprintGenerator {
   SprintGenerator([Random? random]) : _r = random ?? Random();
 
@@ -22,29 +23,52 @@ class SprintGenerator {
   int _between(int lo, int hi) => lo + _r.nextInt(hi - lo + 1);
 
   SprintQuestion next(int level) {
-    // Levels 0-4: + and - with small numbers; 5-9: add ×; 10+: add ÷ and bigger numbers.
+    // Steps 0-4: + and - with small numbers; 5-9: add ×; 10+: add ÷ and bigger numbers;
+    // 20+: three-digit sums and bigger tables; 35+: bigger still.
     final ops = level < 5 ? ['+', '-'] : (level < 10 ? ['+', '-', '×'] : ['+', '-', '×', '÷']);
     final op = ops[_r.nextInt(ops.length)];
     final big = level >= 10;
+    final huge = level >= 20;
+    final top = level >= 35;
     switch (op) {
       case '+':
-        final a = big ? _between(20, 99) : _between(2, 20 + level * 4);
-        final b = big ? _between(20, 99) : _between(2, 20 + level * 4);
+        final a = huge ? _between(100, top ? 999 : 499) : (big ? _between(20, 99) : _between(2, 20 + level * 4));
+        final b = huge ? _between(100, top ? 999 : 499) : (big ? _between(20, 99) : _between(2, 20 + level * 4));
         return SprintQuestion('$a + $b', a + b);
       case '-':
-        final a = big ? _between(40, 150) : _between(5, 25 + level * 4);
-        final b = _between(1, a); // never negative
+        final a = huge ? _between(150, top ? 999 : 500) : (big ? _between(40, 150) : _between(5, 25 + level * 4));
+        final b = _between(huge ? 20 : 1, a); // never negative
         return SprintQuestion('$a − $b', a - b);
       case '×':
-        final a = _between(2, big ? 15 : 9);
-        final b = _between(2, big ? 15 : 12);
+        final a = _between(huge ? 6 : 2, top ? 25 : (huge ? 19 : (big ? 15 : 9)));
+        final b = _between(huge ? 6 : 2, top ? 19 : (big ? 15 : 12));
         return SprintQuestion('$a × $b', a * b);
       default: // ÷ : built from a product, so it always divides exactly
-        final b = _between(2, 12);
-        final q = _between(2, 12);
+        final b = _between(huge ? 3 : 2, top ? 19 : (huge ? 15 : 12));
+        final q = _between(huge ? 6 : 2, top ? 25 : (huge ? 15 : 12));
         return SprintQuestion('${b * q} ÷ $b', q);
     }
   }
+}
+
+/// Math Sprint levels: level N starts the questions N - 1 steps in (up to 40) and needs a
+/// higher score to pass (up to 14); 4 and 8 more give 2 and 3 stars. Endless: from level 41
+/// every level is as hard as the last, with its own questions.
+abstract final class SprintLevels {
+  static const seconds = 60;
+
+  static int start(int level) => min(level - 1, 40);
+
+  static int target(int level) => 8 + min(level, 24) ~/ 4;
+
+  /// 0 = not passed.
+  static int stars(int level, int score) {
+    final t = target(level);
+    return score >= t + 8 ? 3 : (score >= t + 4 ? 2 : (score >= t ? 1 : 0));
+  }
+
+  /// The same questions every time you play level [level].
+  static Random random(int level) => Random(level * 7919 + 1);
 }
 
 // ============================================================================ what comes next
@@ -63,7 +87,8 @@ class SeriesPuzzle {
   final String rule;
 }
 
-/// Number patterns. Difficulty picks from more pattern kinds as [level] rises.
+/// Number patterns. Difficulty picks from more pattern kinds as [level] rises, and from level 12
+/// the numbers keep growing (endless levels, see [SeriesLevels]).
 class SeriesGenerator {
   SeriesGenerator([Random? random]) : _r = random ?? Random();
 
@@ -72,19 +97,20 @@ class SeriesGenerator {
   int _between(int lo, int hi) => lo + _r.nextInt(hi - lo + 1);
 
   SeriesPuzzle next(int level) {
-    final kinds = level < 3 ? 2 : (level < 6 ? 4 : 6);
+    final kinds = level < 3 ? 2 : (level < 6 ? 4 : (level < 10 ? 6 : 8));
     final kind = _r.nextInt(kinds);
+    final scale = 1 + level ~/ 12; // bigger starts and steps later on
     final List<int> seq; // 6 numbers: 5 shown + the answer
     final String rule;
     switch (kind) {
       case 0: // add the same amount
-        final a = _between(1, 20);
-        final d = _between(2, 12);
+        final a = _between(1, 20 * scale);
+        final d = _between(2, 12 * scale);
         seq = [for (var i = 0; i < 6; i++) a + d * i];
         rule = 'Add $d each time.';
       case 1: // subtract the same amount
-        final d = _between(2, 9);
-        final a = d * 6 + _between(1, 30);
+        final d = _between(2, 9 * scale);
+        final a = d * 6 + _between(1, 30 * scale);
         seq = [for (var i = 0; i < 6; i++) a - d * i];
         rule = 'Take away $d each time.';
       case 2: // multiply
@@ -93,25 +119,40 @@ class SeriesGenerator {
         seq = [for (var i = 0; i < 6; i++) a * pow(m, i).toInt()];
         rule = 'Multiply by $m each time.';
       case 3: // the gap grows by one
-        final a = _between(1, 10);
-        final g = _between(1, 4);
+        final a = _between(1, 10 * scale);
+        final g = _between(1, 4 * scale);
         seq = [a];
         for (var i = 0; i < 5; i++) {
           seq.add(seq.last + g + i);
         }
         rule = 'The gap grows by 1: +$g, +${g + 1}, +${g + 2}…';
       case 4: // squares
-        final s = _between(1, 6);
+        final s = _between(1, 6 * scale);
         seq = [for (var i = 0; i < 6; i++) (s + i) * (s + i)];
         rule = 'Square numbers: $s², ${s + 1}², ${s + 2}²…';
-      default: // each number is the sum of the two before
-        final a = _between(1, 5);
-        final b = _between(a, a + 5);
+      case 5: // each number is the sum of the two before
+        final a = _between(1, 5 * scale);
+        final b = _between(a, a + 5 * scale);
         seq = [a, b];
         while (seq.length < 6) {
           seq.add(seq[seq.length - 1] + seq[seq.length - 2]);
         }
         rule = 'Each number is the sum of the two before it.';
+      case 6: // two steps, again and again
+        final up = _between(3, 9 * scale);
+        final down = _between(1, up - 1);
+        seq = [_between(1, 20 * scale)];
+        while (seq.length < 6) {
+          seq.add(seq.length.isOdd ? seq.last + up : seq.last - down);
+        }
+        rule = 'Add $up, then take away $down, and repeat.';
+      default: // double, then add
+        final k = _between(1, 5);
+        seq = [_between(1, 5)];
+        while (seq.length < 6) {
+          seq.add(seq.last * 2 + k);
+        }
+        rule = 'Double it, then add $k.';
     }
     final answer = seq.last;
     return SeriesPuzzle(
@@ -140,6 +181,20 @@ class SeriesGenerator {
     }
     return set.toList()..shuffle(_r);
   }
+}
+
+/// What comes next levels: 5 series each, starting [start] steps in, so every level is a
+/// little harder than the one before. 3 right passes; 4 and 5 give 2 and 3 stars.
+abstract final class SeriesLevels {
+  static const rounds = 5;
+
+  static int start(int level) => level - 1;
+
+  /// 0 = not passed.
+  static int stars(int right) => right >= 5 ? 3 : (right == 4 ? 2 : (right == 3 ? 1 : 0));
+
+  /// The same series every time you play level [level].
+  static Random random(int level) => Random(level * 7919 + 2);
 }
 
 // ============================================================================ think different
@@ -253,5 +308,155 @@ const riddles = <Riddle>[
     'A number is doubled, then 4 is added, and the result is 20. What was the number?',
     'Undo the steps in reverse order.',
     '8. Take away 4 to get 16, then halve it.',
+  ),
+  Riddle(
+    'I have cities but no houses, forests but no trees, and rivers but no water. What am I?',
+    'You might fold me up and keep me in a car.',
+    'A map.',
+  ),
+  Riddle(
+    'A farmer has 17 goats. All but 9 run away. How many are left?',
+    'Read "all but" slowly.',
+    '9. "All but 9" ran away, so 9 stayed.',
+  ),
+  Riddle(
+    'How many times can you take 5 away from 25?',
+    'After the first time, is it still 25?',
+    'Once. After that you are taking 5 away from 20.',
+  ),
+  Riddle(
+    'You walk into a cold, dark room with one match. There is a candle, an oil lamp and a gas stove. What do you light first?',
+    'What do you need before you can light any of them?',
+    'The match.',
+  ),
+  Riddle(
+    'Mary\'s mother has four children: April, May, June and who?',
+    'Read the first two words again.',
+    'Mary.',
+  ),
+  Riddle(
+    'Divide 30 by half and add 10. What do you get?',
+    'Dividing by half is not the same as halving.',
+    '70. 30 ÷ ½ = 60, and 60 + 10 = 70.',
+  ),
+  Riddle(
+    'What comes next: 2, 3, 5, 7, 11, 13, …?',
+    'Each one can only be divided by 1 and itself.',
+    '17. They are the prime numbers.',
+  ),
+  Riddle(
+    'What comes next: J, F, M, A, M, J, J, …?',
+    'Think of a calendar.',
+    'A, for August. They are the first letters of the months.',
+  ),
+  Riddle(
+    'What comes next: O, T, T, F, F, S, S, E, …?',
+    'Count out loud.',
+    'N, for Nine. They are the first letters of One, Two, Three…',
+  ),
+  Riddle(
+    'A doctor gives you 3 tablets and says to take one every half hour. How long until they are all gone?',
+    'When do you take the first one?',
+    '1 hour. One now, one after 30 minutes and the last after 60.',
+  ),
+  Riddle(
+    'A brick weighs 1 kg plus half a brick. How much does one brick weigh?',
+    'If half a brick weighs 1 kg…',
+    '2 kg. The 1 kg must be the other half of the brick.',
+  ),
+  Riddle(
+    'A snail at the bottom of a 10 m well climbs 3 m every day and slips back 2 m every night. On which day does it get out?',
+    'On its last day it doesn\'t slip back.',
+    'Day 8. After 7 days and nights it is 7 m up; on day 8 it climbs to 10 m and is out.',
+  ),
+  Riddle(
+    'How many 9s do you write when you write every number from 1 to 100?',
+    'Count the tens digits too.',
+    '20. Ten in the ones place (9, 19 … 99) and ten in the tens place (90 … 99).',
+  ),
+  Riddle(
+    'There are three apples and you take away two. How many apples do you have?',
+    'Who is holding them now?',
+    '2. You took them.',
+  ),
+  Riddle(
+    'Two fathers and two sons go fishing. Each catches one fish, but only three fish are caught. How?',
+    'One person can be a father and a son.',
+    'There are only three people: a grandfather, his son and his grandson.',
+  ),
+  Riddle(
+    'What can you hold in your right hand but never in your left hand?',
+    'It is part of you.',
+    'Your left hand (or your left elbow).',
+  ),
+  Riddle(
+    'The more you take, the more you leave behind. What are they?',
+    'Think of walking on a beach.',
+    'Footsteps.',
+  ),
+  Riddle(
+    'A man is 32 years old but has had only 8 birthdays. How?',
+    'Some dates don\'t come every year.',
+    'He was born on 29 February, which comes only in leap years: once every 4 years.',
+  ),
+  Riddle(
+    'How can you add eight 8s to get 1000?',
+    '888 is a good start.',
+    '888 + 88 + 8 + 8 + 8 = 1000.',
+  ),
+  Riddle(
+    'What comes next: 1, 2, 6, 24, 120, …?',
+    'Look at what each number is multiplied by.',
+    '720. Multiply by 2, then 3, 4, 5, and now 6.',
+  ),
+  Riddle(
+    'When I was 6, my sister was half my age. Now I am 40. How old is my sister?',
+    'The gap between two ages never changes.',
+    '37. She was 3 when I was 6, so she is always 3 years younger.',
+  ),
+  Riddle(
+    'What comes once in a minute, twice in a moment and never in a thousand years?',
+    'Look at the spelling.',
+    'The letter M.',
+  ),
+  Riddle(
+    'Forward I am heavy, backward I am not. What am I?',
+    'Spell it backwards.',
+    'TON. Backwards it spells NOT.',
+  ),
+  Riddle(
+    'In a line of children, Ravi is 7th from the front and 7th from the back. How many children are in the line?',
+    'Don\'t count Ravi twice.',
+    '13. Six in front of him, six behind him, and Ravi.',
+  ),
+  Riddle(
+    'A clock takes 5 seconds to strike 6. How long does it take to strike 12?',
+    'Count the gaps between the strikes, not the strikes.',
+    '11 seconds. 6 strikes have 5 gaps of 1 second; 12 strikes have 11 gaps.',
+  ),
+  Riddle(
+    'It takes 12 minutes to cut a log into 4 pieces. At the same speed, how long does it take to cut it into 8 pieces?',
+    'Count the cuts, not the pieces.',
+    '28 minutes. 4 pieces need 3 cuts (4 minutes each); 8 pieces need 7 cuts.',
+  ),
+  Riddle(
+    'What is 1 + 2 + 3 + … + 100?',
+    'Pair the first number with the last one.',
+    '5050. 1 + 100, 2 + 99 … make 50 pairs of 101.',
+  ),
+  Riddle(
+    'A man looks at a photo and says: "Brothers and sisters I have none, but that man\'s father is my father\'s son." Who is in the photo?',
+    'Who is "my father\'s son"?',
+    'His son. "My father\'s son" is the man himself, so the man in the photo is his son.',
+  ),
+  Riddle(
+    'If you multiply all the numbers on a phone keypad together, what do you get?',
+    'Look at every key.',
+    '0. The 0 key makes the whole product zero.',
+  ),
+  Riddle(
+    'Can a man legally marry his widow\'s sister?',
+    'What is a widow?',
+    'No. If he has a widow, he is dead.',
   ),
 ];

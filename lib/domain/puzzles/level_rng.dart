@@ -56,4 +56,5 @@ abstract final class PuzzleGame {
   static const jugs = 2;
   static const towers = 3;
   static const makeNumber = 4;
+  static const twin = 5;
 }

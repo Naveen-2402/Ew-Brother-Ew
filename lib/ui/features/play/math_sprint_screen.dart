@@ -2,18 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
 
 import '../../../data/games_repository.dart';
 import '../../../domain/games.dart';
 import '../../core/theme.dart';
+import 'puzzle_common.dart';
 
-/// 60 seconds of mental arithmetic. Type the answer on the keypad; a right answer moves on by
-/// itself, a wrong one (once it has as many digits as the answer) clears with a shake.
+/// 60 seconds of mental arithmetic per level. Type the answer on the keypad; a right answer
+/// moves on by itself, a wrong one (once it has as many digits as the answer) clears with a
+/// shake. Reach the level's target to pass (endless levels, see SprintLevels).
 class MathSprintScreen extends StatefulWidget {
   const MathSprintScreen({super.key});
-
-  static const seconds = 60;
 
   @override
   State<MathSprintScreen> createState() => _MathSprintScreenState();
@@ -21,8 +20,8 @@ class MathSprintScreen extends StatefulWidget {
 
 enum _Phase { ready, playing, done }
 
-class _MathSprintScreenState extends State<MathSprintScreen> {
-  final _gen = SprintGenerator();
+class _MathSprintScreenState extends State<MathSprintScreen> with EndlessPuzzle<MathSprintScreen> {
+  SprintGenerator _gen = SprintGenerator(SprintLevels.random(1));
   final _clock = Stopwatch();
   Timer? _ticker;
 
@@ -31,19 +30,24 @@ class _MathSprintScreenState extends State<MathSprintScreen> {
   String _typed = '';
   int _score = 0;
   int _wrong = 0;
+  int _stars = 0;
   bool _flashWrong = false;
-  bool _newBest = false;
-  int _best = 0;
 
-  int get _left => (MathSprintScreen.seconds - _clock.elapsed.inMilliseconds / 1000).ceil().clamp(0, MathSprintScreen.seconds);
+  int get _left => (SprintLevels.seconds - _clock.elapsed.inMilliseconds / 1000).ceil().clamp(0, SprintLevels.seconds);
 
   @override
-  void initState() {
-    super.initState();
-    context.read<GamesRepository>().get(GamesRepository.sprintBest).then((b) {
-      if (mounted) setState(() => _best = b);
-    });
-  }
+  String get starsKey => GamesRepository.sprintStars;
+
+  @override
+  String get gameTitle => 'Math Sprint';
+
+  @override
+  List<(IconData, String)> get howTo => const [
+        (Icons.dialpad_rounded, 'Type each answer on the keypad. A right answer moves on by itself; Skip if you are stuck.'),
+        (Icons.timer_outlined, '${SprintLevels.seconds} seconds per level. Get the target number right to pass.'),
+        (Icons.trending_up_rounded, 'Every level starts a little harder: × comes in, then ÷, then bigger numbers.'),
+        (Icons.star_rounded, '4 more than the target for 2 stars, 8 more for 3.'),
+      ];
 
   @override
   void dispose() {
@@ -51,14 +55,25 @@ class _MathSprintScreenState extends State<MathSprintScreen> {
     super.dispose();
   }
 
+  @override
+  Future<void> loadLevel(int next) async {
+    _ticker?.cancel();
+    _clock.stop();
+    setState(() {
+      level = next;
+      _phase = _Phase.ready;
+    });
+  }
+
   void _start() {
+    // The same questions every time this level is played.
+    _gen = SprintGenerator(SprintLevels.random(level));
     setState(() {
       _phase = _Phase.playing;
       _score = 0;
       _wrong = 0;
       _typed = '';
-      _newBest = false;
-      _q = _gen.next(0);
+      _q = _gen.next(SprintLevels.start(level));
     });
     _clock
       ..reset()
@@ -77,15 +92,13 @@ class _MathSprintScreenState extends State<MathSprintScreen> {
   Future<void> _finish() async {
     _ticker?.cancel();
     _clock.stop();
-    final repo = context.read<GamesRepository>();
-    setState(() => _phase = _Phase.done);
+    final stars = SprintLevels.stars(level, _score);
     HapticFeedback.mediumImpact();
-    final isBest = await repo.offerBest(GamesRepository.sprintBest, _score);
-    if (!mounted) return;
     setState(() {
-      _newBest = isBest;
-      if (isBest) _best = _score;
+      _phase = _Phase.done;
+      _stars = stars;
     });
+    if (stars > 0) await saveStars(level, stars);
   }
 
   void _key(String k) {
@@ -97,7 +110,7 @@ class _MathSprintScreenState extends State<MathSprintScreen> {
     if (k == 'skip') {
       setState(() {
         _typed = '';
-        _q = _gen.next(_score);
+        _q = _gen.next(SprintLevels.start(level) + _score);
       });
       return;
     }
@@ -109,7 +122,7 @@ class _MathSprintScreenState extends State<MathSprintScreen> {
       setState(() {
         _score++;
         _typed = '';
-        _q = _gen.next(_score);
+        _q = _gen.next(SprintLevels.start(level) + _score);
       });
     } else if (typed.length >= answer.length) {
       HapticFeedback.heavyImpact();
@@ -130,18 +143,18 @@ class _MathSprintScreenState extends State<MathSprintScreen> {
   Widget build(BuildContext context) {
     final c = context.ew;
     return Scaffold(
-      appBar: AppBar(title: const Text('Math Sprint')),
+      appBar: puzzleAppBar(),
       body: SafeArea(
         top: false,
         child: switch (_phase) {
-          _Phase.ready => _Intro(best: _best, onStart: _start),
+          _Phase.ready => _Intro(level: level, best: progress.starsFor(level), onStart: _start),
           _Phase.done => _Result(
+              level: level,
               score: _score,
               wrong: _wrong,
-              best: _best,
-              newBest: _newBest,
+              stars: _stars,
               onAgain: _start,
-              onDone: () => Navigator.of(context).pop(),
+              onNext: () => loadLevel(level + 1),
             ),
           _Phase.playing => Column(
               children: [
@@ -156,7 +169,7 @@ class _MathSprintScreenState extends State<MathSprintScreen> {
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(4),
                           child: LinearProgressIndicator(
-                            value: _left / MathSprintScreen.seconds,
+                            value: _left / SprintLevels.seconds,
                             minHeight: 6,
                             backgroundColor: c.surfaceHigh,
                             color: _left <= 10 ? c.bad : c.warn,
@@ -258,14 +271,16 @@ class _Keypad extends StatelessWidget {
 }
 
 class _Intro extends StatelessWidget {
-  const _Intro({required this.best, required this.onStart});
+  const _Intro({required this.level, required this.best, required this.onStart});
 
+  final int level;
   final int best;
   final VoidCallback onStart;
 
   @override
   Widget build(BuildContext context) {
     final c = context.ew;
+    final t = SprintLevels.target(level);
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -274,16 +289,16 @@ class _Intro extends StatelessWidget {
           const Spacer(),
           Icon(Icons.bolt_rounded, size: 64, color: c.warn),
           const SizedBox(height: 16),
-          Text('${MathSprintScreen.seconds} seconds', textAlign: TextAlign.center, style: context.type.headlineSmall),
-          const SizedBox(height: 8),
+          Text('Level $level', textAlign: TextAlign.center, style: context.type.headlineSmall),
+          const SizedBox(height: 6),
+          Center(child: StarRow(stars: best, size: 20)),
+          const SizedBox(height: 12),
           Text(
-            'Type each answer on the keypad. Right answers move on by themselves. '
-            'It starts with + and −, then adds × and ÷.',
+            'Get $t right in ${SprintLevels.seconds} seconds to pass. '
+            '${t + 4} for 2 stars, ${t + 8} for 3.',
             textAlign: TextAlign.center,
             style: context.type.bodyMedium?.copyWith(color: c.muted),
           ),
-          const SizedBox(height: 16),
-          if (best > 0) Text('Your best: $best', textAlign: TextAlign.center, style: ewText(16, 700, color: c.warn)),
           const Spacer(),
           FilledButton(onPressed: onStart, child: const Text('Start')),
         ],
@@ -294,47 +309,51 @@ class _Intro extends StatelessWidget {
 
 class _Result extends StatelessWidget {
   const _Result({
+    required this.level,
     required this.score,
     required this.wrong,
-    required this.best,
-    required this.newBest,
+    required this.stars,
     required this.onAgain,
-    required this.onDone,
+    required this.onNext,
   });
 
+  final int level;
   final int score;
   final int wrong;
-  final int best;
-  final bool newBest;
+  final int stars;
   final VoidCallback onAgain;
-  final VoidCallback onDone;
+  final VoidCallback onNext;
 
   @override
   Widget build(BuildContext context) {
     final c = context.ew;
+    final t = SprintLevels.target(level);
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Spacer(),
-          if (newBest) ...[
-            Icon(Icons.emoji_events_rounded, size: 56, color: c.warn),
-            const SizedBox(height: 8),
-            Text('New best!', textAlign: TextAlign.center, style: ewText(18, 760, color: c.warn)),
-          ],
-          Text('$score', textAlign: TextAlign.center, style: ewText(88, 800, width: 75, color: c.good, height: 1)),
-          Text('correct in ${MathSprintScreen.seconds} s', textAlign: TextAlign.center, style: context.type.titleMedium),
+          Text('$score', textAlign: TextAlign.center, style: ewText(88, 800, width: 75, color: stars > 0 ? c.good : c.warn, height: 1)),
+          Text('correct in ${SprintLevels.seconds} s', textAlign: TextAlign.center, style: context.type.titleMedium),
           const SizedBox(height: 8),
-          Text(
-            '$wrong wrong · best $best',
-            textAlign: TextAlign.center,
-            style: context.type.bodyMedium?.copyWith(color: c.muted),
-          ),
+          Text('$wrong wrong', textAlign: TextAlign.center, style: context.type.bodyMedium?.copyWith(color: c.muted)),
           const Spacer(),
-          FilledButton(onPressed: onAgain, child: const Text('Play again')),
-          const SizedBox(height: 10),
-          OutlinedButton(onPressed: onDone, child: const Text('Done')),
+          if (stars > 0)
+            WinCard(
+              stars: stars,
+              text: (
+                title: 'Level $level passed',
+                line: stars == 3 ? 'Lightning fast.' : 'Get ${stars == 1 ? t + 4 : t + 8} for ${stars + 1} stars.',
+              ),
+              onNext: onNext,
+              onReplay: onAgain,
+            )
+          else ...[
+            Text('You need $t to pass. Go again.', textAlign: TextAlign.center, style: ewText(15, 600, color: c.warn)),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: onAgain, child: const Text('Try again')),
+          ],
         ],
       ),
     );
