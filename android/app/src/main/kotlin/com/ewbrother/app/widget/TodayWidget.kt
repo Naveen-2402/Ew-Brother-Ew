@@ -252,7 +252,8 @@ class TodayWidget : AppWidgetProvider() {
                 // "−" takes one back (a stray tap) once a several-times habit has a count.
                 if (h.multi && h.count > 0) {
                     v.setViewVisibility(minus, View.VISIBLE)
-                    v.setInt(minus, "setColorFilter", if (h.done) OverlayStyle.BRINJAL else OverlayStyle.CHALK)
+                    // Swap the image rather than tint it: every launcher draws a plain image change.
+                    v.setImageViewResource(minus, if (h.done) R.drawable.ic_w_minus_dark else R.drawable.ic_w_minus)
                     v.setContentDescription(minus, "${h.name}: one less")
                     v.setOnClickPendingIntent(
                         minus,
