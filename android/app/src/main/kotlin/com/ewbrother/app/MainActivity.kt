@@ -42,6 +42,11 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) takeLaunchIntent(intent)
+        // After an app update the launcher still holds the old widget, which points at the old
+        // build's view ids and shows "Can't load widget". The update broadcast that would redraw
+        // it can be blocked (HyperOS without Autostart), so opening the app redraws it too.
+        val app = applicationContext
+        Store.runIo { TodayWidget.updateAll(app) }
     }
 
     override fun onNewIntent(intent: Intent) {
