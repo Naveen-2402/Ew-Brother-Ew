@@ -32,9 +32,9 @@ import kotlin.math.roundToInt
 
 /**
  * F7: home screen widget. Reels today as a ring (same colours and limit as the floating counter),
- * habits as chips, the top tasks as rows. Tap a task or habit to tick it, tap again to untick;
- * "−" takes one back from a habit done several times a day. The section titles open the Habits
- * and Tasks tabs, + adds a task, the ring opens the app.
+ * habits with a tick (or, for habits done several times a day, a count ring with − and +),
+ * the top tasks as rows. Tap a task or habit to tick it, tap again to untick. The section titles
+ * open the Habits and Tasks tabs, + adds a task, the ring opens the app.
  *
  * Three layouts by size: small (ring only), medium (ring, 2 tasks, 2 habits, +) and large
  * (up to 4 habits in 2 columns, then tasks in the rows left: 4 rows in all). Android 12+
@@ -78,10 +78,13 @@ class TodayWidget : AppWidgetProvider() {
         val tasks: List<Store.WidgetTask>,
         val tasksLeft: Int,
         val habits: List<Store.HabitItem>,
+        /** Count ring per shown habit done several times a day and not done yet; null otherwise. */
+        val habitRings: List<Bitmap?>,
     )
 
     companion object {
-        // (row, icon, text) and (chip, text, bar, minus), in screen order.
+        // (row, icon, text) and (cell, tick, text, minus, plus), in screen order.
+        // Medium has no minus and plus.
         private val TASK_IDS = arrayOf(
             intArrayOf(R.id.w_task1, R.id.w_task1_icon, R.id.w_task1_text),
             intArrayOf(R.id.w_task2, R.id.w_task2_icon, R.id.w_task2_text),
@@ -89,10 +92,10 @@ class TodayWidget : AppWidgetProvider() {
             intArrayOf(R.id.w_task4, R.id.w_task4_icon, R.id.w_task4_text),
         )
         private val HABIT_IDS = arrayOf(
-            intArrayOf(R.id.w_habit1, R.id.w_habit1_text, R.id.w_habit1_bar, R.id.w_habit1_minus),
-            intArrayOf(R.id.w_habit2, R.id.w_habit2_text, R.id.w_habit2_bar, R.id.w_habit2_minus),
-            intArrayOf(R.id.w_habit3, R.id.w_habit3_text, R.id.w_habit3_bar, R.id.w_habit3_minus),
-            intArrayOf(R.id.w_habit4, R.id.w_habit4_text, R.id.w_habit4_bar, R.id.w_habit4_minus),
+            intArrayOf(R.id.w_habit1, R.id.w_habit1_tick, R.id.w_habit1_text, R.id.w_habit1_minus, R.id.w_habit1_plus),
+            intArrayOf(R.id.w_habit2, R.id.w_habit2_tick, R.id.w_habit2_text, R.id.w_habit2_minus, R.id.w_habit2_plus),
+            intArrayOf(R.id.w_habit3, R.id.w_habit3_tick, R.id.w_habit3_text, R.id.w_habit3_minus, R.id.w_habit3_plus),
+            intArrayOf(R.id.w_habit4, R.id.w_habit4_tick, R.id.w_habit4_text, R.id.w_habit4_minus, R.id.w_habit4_plus),
         )
 
         // Activity requests (Notifier.openApp uses 1).
@@ -134,6 +137,7 @@ class TodayWidget : AppWidgetProvider() {
             val youtube = counts["youtube"]?.get(0) ?: 0
             val limitOn = settings[Keys.LIMIT_ON] == "1"
             val limit = (settings[Keys.LIMIT_REELS]?.toIntOrNull() ?: 100).coerceAtLeast(1)
+            val habits = store.habitsToday(today)
             return Data(
                 reels = counts.values.sumOf { it[0] },
                 instagram = instagram,
@@ -143,7 +147,8 @@ class TodayWidget : AppWidgetProvider() {
                 limitOn = limitOn,
                 tasks = store.widgetTasks(Size.LARGE.tasks, dayStart),
                 tasksLeft = store.tasksLeft(),
-                habits = store.habitsToday(today),
+                habits = habits,
+                habitRings = habits.take(Size.LARGE.habits).map { if (it.multi && !it.done) habitRing(ctx, it.count, it.target) else null },
             )
         }
 
@@ -193,8 +198,10 @@ class TodayWidget : AppWidgetProvider() {
                 v.setViewVisibility(R.id.w_habits, habitsHead)
                 v.setViewVisibility(R.id.w_habit_row2, if (shownHabits > 2) View.VISIBLE else View.GONE)
                 v.setTextViewText(R.id.w_habits_head, "Habits · ${d.habits.count { it.done }} of ${d.habits.size} done  ›")
+                v.setTextColor(R.id.w_habits_head, OverlayStyle.PISTA)
                 v.setOnClickPendingIntent(R.id.w_habits_head, openIntent(ctx, MainActivity.ACTION_OPEN_HABITS, REQ_OPEN_HABITS))
                 v.setTextViewText(R.id.w_tasks_head, if (d.tasksLeft == 0) "Tasks · all done  ›" else "Tasks · ${d.tasksLeft} left  ›")
+                v.setTextColor(R.id.w_tasks_head, if (d.tasksLeft == 0) OverlayStyle.PISTA else OverlayStyle.TEXT_MUTED_APP)
                 v.setOnClickPendingIntent(R.id.w_tasks_head, openIntent(ctx, MainActivity.ACTION_OPEN_TASKS, REQ_OPEN_TASKS))
             }
 
@@ -227,43 +234,24 @@ class TodayWidget : AppWidgetProvider() {
             v.setViewVisibility(R.id.w_empty, if (d.tasks.isEmpty()) View.VISIBLE else View.GONE)
 
             for (i in 0 until size.habits) {
-                val (chip, text, bar, minus) = HABIT_IDS[i]
+                val (cell, tick, text, minus, plus) = HABIT_IDS[i]
                 val h = d.habits.getOrNull(i)
                 if (h == null) {
-                    v.setViewVisibility(chip, View.GONE)
+                    v.setViewVisibility(cell, View.GONE)
                     continue
                 }
-                v.setViewVisibility(chip, View.VISIBLE)
-                val label = when {
-                    h.done -> "✓ ${h.name}"
-                    h.multi -> "${h.count}/${h.target} ${h.name}" // count first: a long name can't hide it
-                    else -> h.name
+                v.setViewVisibility(cell, View.VISIBLE)
+                val ring = d.habitRings.getOrNull(i)
+                when {
+                    ring != null -> v.setImageViewBitmap(tick, ring)
+                    h.done -> v.setImageViewResource(tick, R.drawable.ic_w_done)
+                    else -> v.setImageViewResource(tick, R.drawable.ic_w_habit_open)
                 }
-                v.setTextViewText(text, label)
-                v.setTextColor(text, if (h.done) OverlayStyle.BRINJAL else OverlayStyle.CHALK)
-                v.setInt(chip, "setBackgroundResource", if (h.done) R.drawable.widget_chip_done_bg else R.drawable.widget_chip_bg)
-                // Thin progress bar for habits done several times a day, until they're complete.
-                if (h.multi && !h.done) {
-                    v.setViewVisibility(bar, View.VISIBLE)
-                    v.setProgressBar(bar, h.target, h.count.coerceIn(0, h.target), false)
-                } else {
-                    v.setViewVisibility(bar, View.GONE)
-                }
-                // "−" takes one back (a stray tap) once a several-times habit has a count.
-                if (h.multi && h.count > 0) {
-                    v.setViewVisibility(minus, View.VISIBLE)
-                    // Swap the image rather than tint it: every launcher draws a plain image change.
-                    v.setImageViewResource(minus, if (h.done) R.drawable.ic_w_minus_dark else R.drawable.ic_w_minus)
-                    v.setContentDescription(minus, "${h.name}: one less")
-                    v.setOnClickPendingIntent(
-                        minus,
-                        Notifier.broadcast(ctx, ActionReceiver.ACTION_HABIT_MINUS, 3200 + i, h.id, ActionReceiver.SRC_WIDGET),
-                    )
-                } else {
-                    v.setViewVisibility(minus, View.GONE)
-                }
+                v.setTextViewText(text, h.name)
+                v.setTextColor(text, if (h.done) OverlayStyle.PISTA else OverlayStyle.CHALK)
+                v.setInt(cell, "setBackgroundResource", if (h.done) R.drawable.widget_chip_done_bg else R.drawable.widget_chip_bg)
                 v.setContentDescription(
-                    chip,
+                    cell,
                     when {
                         h.done && h.multi -> "${h.name}, done today"
                         h.done -> "${h.name}, done today. Tap to untick."
@@ -272,14 +260,28 @@ class TodayWidget : AppWidgetProvider() {
                     },
                 )
                 v.setOnClickPendingIntent(
-                    chip,
+                    cell,
                     Notifier.broadcast(ctx, ActionReceiver.ACTION_TICK_HABIT, 3100 + i, h.id, ActionReceiver.SRC_WIDGET),
                 )
+                if (size != Size.LARGE) continue // medium: tap the cell to tick or add one
+                // − once there is something to take back, + until it's done.
+                v.setViewVisibility(minus, if (h.multi && h.count > 0) View.VISIBLE else View.GONE)
+                v.setViewVisibility(plus, if (h.multi && !h.done) View.VISIBLE else View.GONE)
+                if (h.multi) {
+                    v.setOnClickPendingIntent(
+                        minus,
+                        Notifier.broadcast(ctx, ActionReceiver.ACTION_HABIT_MINUS, 3200 + i, h.id, ActionReceiver.SRC_WIDGET),
+                    )
+                    v.setOnClickPendingIntent(
+                        plus,
+                        Notifier.broadcast(ctx, ActionReceiver.ACTION_TICK_HABIT, 3300 + i, h.id, ActionReceiver.SRC_WIDGET),
+                    )
+                }
             }
             return v
         }
 
-        /** Opens the app with [action]: Tasks with the add box, or a tab (see MainActivity.takeLaunchIntent). */
+        /** Opens the app with [action]: the New task form, or a tab (see MainActivity.takeLaunchIntent). */
         private fun openIntent(ctx: Context, action: String, request: Int): PendingIntent {
             val i = Intent(ctx, MainActivity::class.java)
                 .setAction(action)
@@ -343,6 +345,38 @@ class TodayWidget : AppWidgetProvider() {
             val top = size / 2f - (numHeight + gap + capHeight) / 2f
             c.drawText(text, size / 2f, top + numHeight, num)
             c.drawText(caption, size / 2f, top + numHeight + gap + capHeight, cap)
+            return bmp
+        }
+
+        /** A habit's count so far (3 of 8): a green arc on a dark track, the count in the middle. */
+        private fun habitRing(ctx: Context, count: Int, target: Int): Bitmap {
+            val dp = ctx.resources.displayMetrics.density.coerceIn(1f, 3f)
+            val size = (22 * dp).roundToInt()
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            val stroke = 2.4f * dp
+            val inset = stroke / 2 + dp * 0.5f
+            val oval = RectF(inset, inset, size - inset, size - inset)
+            val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = stroke
+                color = TRACK
+            }
+            c.drawArc(oval, 0f, 360f, false, track)
+            if (count > 0) {
+                val arc = Paint(track).apply {
+                    color = OverlayStyle.PISTA
+                    strokeCap = Paint.Cap.ROUND
+                }
+                c.drawArc(oval, -90f, 360f * count.coerceAtMost(target) / target, false, arc)
+            }
+            val num = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = font(ctx, 760, 82)
+                color = OverlayStyle.CHALK
+                textAlign = Paint.Align.CENTER
+                textSize = (if (count < 10) 10.5f else 8.5f) * dp
+            }
+            c.drawText("$count", size / 2f, size / 2f + num.textSize * 0.36f, num)
             return bmp
         }
 

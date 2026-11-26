@@ -8,6 +8,8 @@
     <color name="pista">#A6E38E</color>
     <color name="haldi">#FFB547</color>
     <!-- Widget pressed states -->
-    <color name="pressed">#43374F</color>
     <color name="pista_pressed">#8BC973</color>
+    <color name="pista_wash">#1FA6E38E</color>
+    <color name="pista_wash_pressed">#40A6E38E</color>
+    <color name="pista_frame">#4DA6E38E</color>
 </resources>

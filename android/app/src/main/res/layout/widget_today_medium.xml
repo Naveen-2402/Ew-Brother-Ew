@@ -105,40 +105,28 @@
                 android:id="@+id/w_habit1"
                 style="@style/WidgetHabitChip">
 
-                <LinearLayout style="@style/WidgetHabitBody">
-
-                    <TextView
-                        android:id="@+id/w_habit1_text"
-                        style="@style/WidgetHabitText" />
-
-                    <ProgressBar
-                        android:id="@+id/w_habit1_bar"
-                        style="@style/WidgetHabitBar" />
-                </LinearLayout>
-
                 <ImageView
-                    android:id="@+id/w_habit1_minus"
-                    style="@style/WidgetHabitMinus" />
+                    android:id="@+id/w_habit1_tick"
+                    style="@style/WidgetHabitTick"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/w_habit1_text"
+                    style="@style/WidgetHabitText" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/w_habit2"
                 style="@style/WidgetHabitChip">
 
-                <LinearLayout style="@style/WidgetHabitBody">
-
-                    <TextView
-                        android:id="@+id/w_habit2_text"
-                        style="@style/WidgetHabitText" />
-
-                    <ProgressBar
-                        android:id="@+id/w_habit2_bar"
-                        style="@style/WidgetHabitBar" />
-                </LinearLayout>
-
                 <ImageView
-                    android:id="@+id/w_habit2_minus"
-                    style="@style/WidgetHabitMinus" />
+                    android:id="@+id/w_habit2_tick"
+                    style="@style/WidgetHabitTick"
+                    android:importantForAccessibility="no" />
+
+                <TextView
+                    android:id="@+id/w_habit2_text"
+                    style="@style/WidgetHabitText" />
             </LinearLayout>
 
             <ImageView

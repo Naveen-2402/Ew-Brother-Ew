@@ -8,14 +8,9 @@ import '../../core/widgets/common.dart';
 import 'task_sheets.dart';
 import 'tasks_view_model.dart';
 
-/// Bumped to focus the quick-add box: the home screen widget's "+" opens the app here.
-final _quickAddRequests = ValueNotifier<int>(0);
-
-/// Focus the quick-add box on the Tasks tab (keyboard up), once Tasks is on screen.
-void requestQuickAdd() => _quickAddRequests.value++;
-
 /// Swipe right to complete, swipe left to delete, long-press and drag to reorder,
-/// tap to edit. The quick-add bar sits at the bottom for one-handed use.
+/// tap to edit. "+ New" opens the full form (as on Habits); the quick-add bar at the bottom is
+/// for typing several tasks in a row with one hand.
 class TasksScreen extends StatelessWidget {
   const TasksScreen({super.key});
 
@@ -29,16 +24,27 @@ class TasksScreen extends StatelessWidget {
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
+            padding: const EdgeInsets.fromLTRB(20, 20, 8, 4),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Expanded(child: Text('Tasks', style: context.type.headlineMedium)),
-                if (vm.loaded)
-                  Text(
-                    vm.open.isEmpty ? 'All clear' : '${vm.open.length} open, ${vm.starred} of 3 starred',
-                    style: context.type.bodySmall,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Tasks', style: context.type.headlineMedium),
+                      if (vm.loaded)
+                        Text(
+                          vm.open.isEmpty ? 'All clear' : '${vm.open.length} open, ${vm.starred} of 3 starred',
+                          style: context.type.bodySmall,
+                        ),
+                    ],
                   ),
+                ),
+                TextButton.icon(
+                  onPressed: () => showQuickAddTask(context),
+                  icon: const Icon(Icons.add_rounded, size: 20),
+                  label: const Text('New'),
+                ),
               ],
             ),
           ),
@@ -274,22 +280,7 @@ class _QuickAddBarState extends State<_QuickAddBar> {
   DateTime? _remindAt;
 
   @override
-  void initState() {
-    super.initState();
-    _quickAddRequests.addListener(_onQuickAddRequest);
-  }
-
-  void _onQuickAddRequest() {
-    // After the frame that brings the Tasks tab on screen.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.requestFocus();
-    });
-    WidgetsBinding.instance.scheduleFrame(); // already on Tasks: make sure that frame comes
-  }
-
-  @override
   void dispose() {
-    _quickAddRequests.removeListener(_onQuickAddRequest);
     _text.dispose();
     _focus.dispose();
     super.dispose();

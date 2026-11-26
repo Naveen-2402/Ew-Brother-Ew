@@ -7,7 +7,7 @@ import '../../../domain/models.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 
-/// Quick add from anywhere (Today's empty state).
+/// The "New task" form: Tasks "+ New", Today's empty state and the widget's "+".
 Future<void> showQuickAddTask(BuildContext context) {
   final repo = context.read<TasksRepository>();
   return showModalBottomSheet<void>(

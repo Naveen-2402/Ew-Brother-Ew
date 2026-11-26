@@ -388,7 +388,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "ew/native"
 
-        /** Widget "+": open on Tasks with the add box focused. */
+        /** Widget "+": open on Tasks with the New task form. */
         const val ACTION_ADD_TASK = "com.ewbrother.app.ADD_TASK"
 
         /** Widget section titles: open on that tab. */

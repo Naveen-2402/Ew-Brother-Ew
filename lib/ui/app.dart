@@ -12,6 +12,7 @@ import 'features/habits/habits_view_model.dart';
 import 'features/play/play_screen.dart';
 import 'features/stats/stats_screen.dart';
 import 'features/stats/stats_view_model.dart';
+import 'features/tasks/task_sheets.dart';
 import 'features/tasks/tasks_screen.dart';
 import 'features/tasks/tasks_view_model.dart';
 import 'features/today/today_screen.dart';
@@ -107,7 +108,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
     // Close anything pushed on top (settings, a game) so the tab is what you see.
     Navigator.of(context).popUntil((r) => r.isFirst);
     _tab.value = tab;
-    if (action == 'addTask') requestQuickAdd();
+    if (action == 'addTask') showQuickAddTask(context); // the same form as Tasks "+ New"
   }
 
   void _onTab() {

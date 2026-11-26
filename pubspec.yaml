@@ -2,7 +2,7 @@ name: ew_brother_ew
 description: "Ew Brother Ew. Counts Reels and Shorts, pauses you every N, keeps tasks and habits in one fast screen."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.13.0
