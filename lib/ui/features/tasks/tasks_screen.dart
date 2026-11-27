@@ -228,7 +228,8 @@ class _TaskTile extends StatelessWidget {
                               ),
                             if (task.remindAt != null)
                               () {
-                                final passed = !task.repeatDaily && task.remindAt!.isBefore(DateTime.now());
+                                final passed =
+                                    !task.repeatDaily && !task.interval && task.remindAt!.isBefore(DateTime.now());
                                 final tone = passed || task.isDone ? c.muted : c.warn;
                                 return Row(
                                   mainAxisSize: MainAxisSize.min,
@@ -240,7 +241,7 @@ class _TaskTile extends StatelessWidget {
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
-                                      task.repeatDaily
+                                      task.repeatDaily || task.interval
                                           ? '${formatClock('${task.remindAt!.hour}:${twoDigits(task.remindAt!.minute)}')}'
                                               '${task.interval ? ' to ${formatClock(task.remindUntil!)}' : ''}'
                                           : formatReminder(task.remindAt!, daily: false),

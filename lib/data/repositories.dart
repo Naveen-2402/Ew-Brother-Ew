@@ -128,7 +128,7 @@ class TasksRepository {
       'created_at': DateTime.now().millisecondsSinceEpoch,
       'position': r.first['p'] as int,
       'remind_at': remindAt?.millisecondsSinceEpoch,
-      ...TaskRepeat.row(repeatDaily && remindAt != null ? repeat : null),
+      ...TaskRepeat.row(remindAt != null ? repeat : null),
     });
     await _changed();
     return makeTop == top;
@@ -184,7 +184,7 @@ class TasksRepository {
         'title': t,
         'repeat_daily': repeatDaily ? 1 : 0,
         'remind_at': remindAt?.millisecondsSinceEpoch,
-        ...TaskRepeat.row(repeatDaily && remindAt != null ? repeat : null),
+        ...TaskRepeat.row(remindAt != null ? repeat : null),
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -215,7 +215,7 @@ class TasksRepository {
 
 // ============================================================================ habits
 
-/// A repeat-daily task's reminder repeating every [every] minutes until [until] ("HH:mm").
+/// A task reminder repeating every [every] minutes until [until] ("HH:mm"), daily until done.
 class TaskRepeat {
   const TaskRepeat(this.every, this.until);
 

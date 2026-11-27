@@ -43,11 +43,12 @@ class Task {
   /// Reminder time. Repeat-daily tasks are reminded every day at its time of day.
   final DateTime? remindAt;
 
-  /// Repeat-daily only: remind again every [remindEvery] minutes until [remindUntil] ("HH:mm").
+  /// Repeat reminder: every [remindEvery] minutes from [remindAt]'s time of day until
+  /// [remindUntil] ("HH:mm"), every day until the task is done.
   final int remindEvery;
   final String? remindUntil;
 
-  bool get interval => repeatDaily && remindAt != null && remindEvery > 0 && remindUntil != null;
+  bool get interval => remindAt != null && remindEvery > 0 && remindUntil != null;
 
   Map<String, Object?> toRow() => {
         'id': id,

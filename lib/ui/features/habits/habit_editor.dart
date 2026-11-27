@@ -191,9 +191,9 @@ class _HabitFormState extends State<_HabitForm> {
               alignment: Alignment.topCenter,
               child: switch (_mode) {
                 _RemindMode.off => const SizedBox(width: double.infinity),
-                _RemindMode.once => _TimeRow(
+                _RemindMode.once => TimeTile(
                     label: 'At',
-                    value: _at,
+                    value: formatClock(_at),
                     onTap: () async {
                       final v = await _pick(_at);
                       if (v != null) setState(() => _at = v);
@@ -205,9 +205,9 @@ class _HabitFormState extends State<_HabitForm> {
                       Row(
                         children: [
                           Expanded(
-                            child: _TimeRow(
+                            child: TimeTile(
                               label: 'From',
-                              value: _from,
+                              value: formatClock(_from),
                               onTap: () async {
                                 final v = await _pick(_from);
                                 if (v != null) setState(() => _from = v);
@@ -216,9 +216,9 @@ class _HabitFormState extends State<_HabitForm> {
                           ),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: _TimeRow(
+                            child: TimeTile(
                               label: 'To',
-                              value: _until,
+                              value: formatClock(_until),
                               onTap: () async {
                                 final v = await _pick(_until);
                                 if (v != null) setState(() => _until = v);
@@ -282,43 +282,6 @@ class _HabitFormState extends State<_HabitForm> {
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A labelled time you tap to change.
-class _TimeRow extends StatelessWidget {
-  const _TimeRow({required this.label, required this.value, required this.onTap});
-
-  final String label;
-  final String value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ew;
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Material(
-        color: c.surfaceHigh,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                Text(label, style: context.type.labelMedium),
-                const Spacer(),
-                Text(formatClock(value), style: context.type.titleMedium),
-                const SizedBox(width: 6),
-                Icon(Icons.schedule_rounded, size: 18, color: c.muted),
-              ],
-            ),
-          ),
         ),
       ),
     );

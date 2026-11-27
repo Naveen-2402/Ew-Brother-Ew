@@ -65,11 +65,13 @@ object AlarmScheduler {
     }
 
     /**
-     * Repeat-daily: every day at the reminder's time of day, or every [Store.TaskReminder.every]
-     * minutes from then until [Store.TaskReminder.until]. Otherwise once, if still ahead.
+     * Repeat reminder (every > 0, until set): every [Store.TaskReminder.every] minutes from the
+     * reminder's time of day until [Store.TaskReminder.until], every day until the task is done
+     * (done one-off tasks aren't loaded; postTask skips done ones). Repeat-daily without it: once
+     * a day at that time. Otherwise once, if still ahead.
      */
     fun taskNext(t: Store.TaskReminder, now: Long): Long? {
-        if (t.repeatDaily) {
+        if (t.repeatDaily || (t.every > 0 && t.until != null)) {
             val c = Calendar.getInstance()
             c.timeInMillis = t.at
             return nextSlot("${c.get(Calendar.HOUR_OF_DAY)}:${c.get(Calendar.MINUTE)}", t.until, t.every, now)

@@ -41,7 +41,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) takeLaunchIntent(intent)
+        if (savedInstanceState == null) {
+            takeLaunchIntent(intent)
+            askNotifications()
+        }
         // After an app update the launcher still holds the old widget, which points at the old
         // build's view ids and shows "Can't load widget", and alarms may be gone. The update
         // broadcast that would fix both can be blocked (HyperOS without Autostart), so opening
@@ -159,6 +162,10 @@ class MainActivity : FlutterActivity() {
                         val t = store.taskReminder(id)
                         if (t == null || t.done) Notifier.cancel(this, Notifier.ID_TASK_BASE + id.toInt())
                     }
+                    // A habit done for today in the app: take down its reminder too.
+                    store.habitsToday(store.today()).forEach { h ->
+                        if (h.done) Notifier.cancel(this, Notifier.ID_HABIT_BASE + h.id.toInt())
+                    }
                     TodayWidget.updateAll(this)
                     AlarmScheduler.scheduleAll(this)
                 }
@@ -212,6 +219,17 @@ class MainActivity : FlutterActivity() {
     }
 
     // ---------------------------------------------------------------- permissions
+
+    /**
+     * Notifications off on Android 13+: show the system "Allow notifications?" dialog on every
+     * app open. After two "Don't allow" taps Android stops showing it by itself, so this never
+     * nags; the Permissions screen then opens the settings page instead.
+     */
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT < 33 || Notifier.canPost(this)) return
+        getSharedPreferences("perm", MODE_PRIVATE).edit().putBoolean("notif_asked", true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+    }
 
     private fun permissions(): Map<String, Boolean> {
         val pm = getSystemService(PowerManager::class.java)!!

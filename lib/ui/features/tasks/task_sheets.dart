@@ -78,6 +78,8 @@ Future<DateTime?> pickTaskReminder(BuildContext context, {DateTime? initial, req
   return at;
 }
 
+enum _RemindMode { off, once, range }
+
 class _TaskForm extends StatefulWidget {
   const _TaskForm({
     required this.title,
@@ -101,24 +103,34 @@ class _TaskFormState extends State<_TaskForm> {
   late final _text = TextEditingController(text: widget.initial?.title ?? '');
   late bool _repeat = widget.initial?.repeatDaily ?? false;
   late bool _top = widget.initial?.isTop3 ?? false;
-  late DateTime? _remindAt = widget.initial?.remindAt;
-
-  // Repeat-daily tasks: remind again every [_every] minutes until [_until].
-  late bool _again = widget.initial?.interval ?? false;
-  late int _every = (widget.initial?.remindEvery ?? 0) > 0 ? widget.initial!.remindEvery : 60;
+  // Once: [_remindAt]. Repeat: every [_every] minutes from [_from] to [_until], daily until done.
+  late _RemindMode _mode = switch (widget.initial) {
+    Task t when t.interval => _RemindMode.range,
+    Task t when t.remindAt != null => _RemindMode.once,
+    _ => _RemindMode.off,
+  };
+  late DateTime? _remindAt = (widget.initial?.interval ?? false) ? null : widget.initial?.remindAt;
+  late String _from = (widget.initial?.interval ?? false)
+      ? '${twoDigits(widget.initial!.remindAt!.hour)}:${twoDigits(widget.initial!.remindAt!.minute)}'
+      : '09:00';
   late String _until = widget.initial?.remindUntil ?? '21:00';
+  late int _every = (widget.initial?.remindEvery ?? 0) > 0 ? widget.initial!.remindEvery : 60;
   bool _everyOk = true; // false while a typed Custom value is out of range
 
-  bool get _canRepeat => _repeat && _remindAt != null;
-
-  int get _untilMinutes {
-    final p = _until.split(':');
+  int _minutes(String hhmm) {
+    final p = hhmm.split(':');
     return int.parse(p[0]) * 60 + int.parse(p[1]);
   }
 
-  int get _fromMinutes => _remindAt!.hour * 60 + _remindAt!.minute;
+  bool get _rangeValid => _minutes(_until) > _minutes(_from);
 
-  bool get _rangeValid => _untilMinutes > _fromMinutes;
+  int get _slots => _rangeValid ? (_minutes(_until) - _minutes(_from)) ~/ _every + 1 : 0;
+
+  /// Repeat: today's date at the start time; only its time of day is used.
+  DateTime get _rangeStart {
+    final n = DateTime.now();
+    return DateTime(n.year, n.month, n.day, _minutes(_from) ~/ 60, _minutes(_from) % 60);
+  }
 
   @override
   void dispose() {
@@ -129,23 +141,27 @@ class _TaskFormState extends State<_TaskForm> {
   Future<void> _submit() async {
     final t = _text.text.trim();
     if (t.isEmpty) return;
-    final again = _canRepeat && _again;
-    if (again && !_rangeValid) {
-      showSnack(context, '"Until" has to be after the reminder time.');
+    final range = _mode == _RemindMode.range;
+    if (range && !_rangeValid) {
+      showSnack(context, 'The reminder range has to end after it starts.');
       return;
     }
-    if (again && !_everyOk) {
+    if (range && !_everyOk) {
       showSnack(context, 'Enter $minEvery to $maxEvery minutes between reminders.');
       return;
     }
     Navigator.of(context).pop();
-    await widget.onSubmit(t, _repeat, _top, _remindAt, again ? TaskRepeat(_every, _until) : null);
+    await switch (_mode) {
+      _RemindMode.off => widget.onSubmit(t, _repeat, _top, null, null),
+      _RemindMode.once => widget.onSubmit(t, _repeat, _top, _remindAt, null),
+      _RemindMode.range => widget.onSubmit(t, _repeat, _top, _rangeStart, TaskRepeat(_every, _until)),
+    };
   }
 
-  Future<void> _pickUntil() async {
-    final p = _until.split(':');
+  Future<String?> _pickTime(String current) async {
+    final p = current.split(':');
     final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: int.parse(p[0]), minute: int.parse(p[1])));
-    if (t != null && mounted) setState(() => _until = '${twoDigits(t.hour)}:${twoDigits(t.minute)}');
+    return t == null ? null : '${twoDigits(t.hour)}:${twoDigits(t.minute)}';
   }
 
   Future<void> _pickReminder() async {
@@ -158,6 +174,11 @@ class _TaskFormState extends State<_TaskForm> {
     final c = context.ew;
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     final past = _remindAt != null && !_repeat && _remindAt!.isBefore(DateTime.now());
+    final onceText = _remindAt == null
+        ? 'Pick a time'
+        : past
+            ? '${formatReminder(_remindAt!, daily: false)} (passed)'
+            : formatReminder(_remindAt!, daily: _repeat);
     return Padding(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + inset),
       child: SingleChildScrollView(
@@ -191,65 +212,78 @@ class _TaskFormState extends State<_TaskForm> {
               title: const Text('In my top 3'),
               subtitle: const Text('Shown on Today and on the pause screen'),
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                _remindAt == null ? Icons.notifications_none_rounded : Icons.notifications_active_outlined,
-                color: _remindAt == null ? null : c.warn,
-              ),
-              title: const Text('Reminder'),
-              subtitle: Text(
-                _remindAt == null
-                    ? 'Off'
-                    : past
-                        ? '${formatReminder(_remindAt!, daily: false)} (passed)'
-                        : formatReminder(_remindAt!, daily: _repeat),
-                style: past ? TextStyle(color: c.muted) : null,
-              ),
-              trailing: _remindAt == null
-                  ? null
-                  : IconButton(
-                      tooltip: 'Remove reminder',
-                      icon: const Icon(Icons.close_rounded),
-                      onPressed: () => setState(() => _remindAt = null),
-                    ),
-              onTap: _pickReminder,
-            ),
-            // A repeat-daily reminder can come again every few minutes, like a habit's.
-            if (_canRepeat) ...[
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _again,
-                onChanged: (v) => setState(() => _again = v),
-                title: const Text('Remind again'),
-                subtitle: Text(
-                  _again ? 'Until ${formatClock(_until)}, stops once it\'s done' : 'Every few minutes until a set time',
-                ),
-              ),
-              if (_again) ...[
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Until'),
-                  trailing: Text(formatClock(_until), style: context.type.titleMedium),
-                  onTap: _pickUntil,
-                ),
-                EveryPicker(
-                  every: _every,
-                  onChanged: (m) => setState(() {
-                    _everyOk = m != null;
-                    if (m != null) _every = m;
-                  }),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  _rangeValid
-                      ? '${(_untilMinutes - _fromMinutes) ~/ _every + 1} reminders a day.'
-                      : '"Until" has to be after the reminder time.',
-                  style: context.type.bodySmall?.copyWith(color: _rangeValid ? null : c.bad),
-                ),
-              ],
-            ],
             const SizedBox(height: 12),
+            // ---- reminder: same Off / Once / Repeat as habits
+            Text('Reminder', style: context.type.titleMedium),
+            const SizedBox(height: 8),
+            SegmentedButton<_RemindMode>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: _RemindMode.off, label: Text('Off')),
+                ButtonSegment(value: _RemindMode.once, label: Text('Once')),
+                ButtonSegment(value: _RemindMode.range, label: Text('Repeat')),
+              ],
+              selected: {_mode},
+              onSelectionChanged: (s) {
+                setState(() => _mode = s.first);
+                if (_mode == _RemindMode.once && _remindAt == null) _pickReminder();
+              },
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: switch (_mode) {
+                _RemindMode.off => const SizedBox(width: double.infinity),
+                _RemindMode.once => TimeTile(label: 'At', value: onceText, onTap: _pickReminder),
+                _RemindMode.range => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TimeTile(
+                              label: 'From',
+                              value: formatClock(_from),
+                              onTap: () async {
+                                final v = await _pickTime(_from);
+                                if (v != null && mounted) setState(() => _from = v);
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TimeTile(
+                              label: 'To',
+                              value: formatClock(_until),
+                              onTap: () async {
+                                final v = await _pickTime(_until);
+                                if (v != null && mounted) setState(() => _until = v);
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      EveryPicker(
+                        every: _every,
+                        onChanged: (m) => setState(() {
+                          _everyOk = m != null;
+                          if (m != null) _every = m;
+                        }),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _rangeValid
+                            ? '$_slots reminders a day until you tick it off.'
+                            : 'The range has to end after it starts.',
+                        style: context.type.bodySmall?.copyWith(color: _rangeValid ? null : c.bad),
+                      ),
+                    ],
+                  ),
+              },
+            ),
+            const SizedBox(height: 16),
             Row(
               children: [
                 if (widget.onDelete != null)
