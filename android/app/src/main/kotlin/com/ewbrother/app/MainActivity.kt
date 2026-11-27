@@ -43,10 +43,14 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) takeLaunchIntent(intent)
         // After an app update the launcher still holds the old widget, which points at the old
-        // build's view ids and shows "Can't load widget". The update broadcast that would redraw
-        // it can be blocked (HyperOS without Autostart), so opening the app redraws it too.
+        // build's view ids and shows "Can't load widget", and alarms may be gone. The update
+        // broadcast that would fix both can be blocked (HyperOS without Autostart), so opening
+        // the app redraws the widget and reschedules every reminder too.
         val app = applicationContext
-        Store.runIo { TodayWidget.updateAll(app) }
+        Store.runIo {
+            TodayWidget.updateAll(app)
+            AlarmScheduler.scheduleAll(app)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

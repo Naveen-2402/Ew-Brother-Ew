@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.net.Uri
 import android.os.Build
 import com.ewbrother.app.MainActivity
 import com.ewbrother.app.R
@@ -23,6 +25,9 @@ import kotlin.math.roundToInt
 object Notifier {
     private const val CH_STATUS = "status"
     private const val CH_REMIND = "reminders"
+
+    /** Habit and task reminders: heads-up, with the app's click sound (channels can't change sound later). */
+    private const val CH_ALERT = "habit_task_reminders"
 
     const val ID_STATUS = 1
     const val ID_MORNING = 2
@@ -42,7 +47,20 @@ object Notifier {
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_REMIND, "Tasks and habits", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Morning top 3, evening habits, habit reminders, weekly summary"
+                description = "Morning top 3, evening habits, weekly summary"
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_ALERT, "Habit and task reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "The reminders you set on a habit or a task"
+                setSound(
+                    Uri.parse("android.resource://${ctx.packageName}/${R.raw.reminder_click}"),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                enableVibration(true)
             }
         )
     }
@@ -202,8 +220,9 @@ object Notifier {
         } else {
             "Tick it when it's done."
         }
-        val n = Notification.Builder(ctx, CH_REMIND)
+        val n = Notification.Builder(ctx, CH_ALERT)
             .setSmallIcon(R.drawable.ic_notif)
+            .setCategory(Notification.CATEGORY_REMINDER)
             .setContentTitle("Time for ${h.name}")
             .setContentText(text)
             .setContentIntent(openApp(ctx))
@@ -241,8 +260,9 @@ object Notifier {
         val t = store.taskReminder(taskId) ?: return
         if (t.done) return
         ensureChannels(ctx)
-        val n = Notification.Builder(ctx, CH_REMIND)
+        val n = Notification.Builder(ctx, CH_ALERT)
             .setSmallIcon(R.drawable.ic_notif)
+            .setCategory(Notification.CATEGORY_REMINDER)
             .setContentTitle(t.title)
             .setContentText(if (t.repeatDaily) "Daily task reminder" else "Task reminder")
             .setContentIntent(openApp(ctx))

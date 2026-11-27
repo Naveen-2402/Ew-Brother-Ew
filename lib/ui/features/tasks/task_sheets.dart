@@ -6,6 +6,7 @@ import '../../../data/repositories.dart';
 import '../../../domain/models.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/every_picker.dart';
 
 /// The "New task" form: Tasks "+ New", Today's empty state and the widget's "+".
 Future<void> showQuickAddTask(BuildContext context) {
@@ -16,8 +17,8 @@ Future<void> showQuickAddTask(BuildContext context) {
     builder: (ctx) => _TaskForm(
       title: 'New task',
       submitLabel: 'Add task',
-      onSubmit: (title, repeat, top, remindAt) async {
-        final starred = await repo.add(title, repeatDaily: repeat, top: top, remindAt: remindAt);
+      onSubmit: (title, repeat, top, remindAt, again) async {
+        final starred = await repo.add(title, repeatDaily: repeat, top: top, remindAt: remindAt, repeat: again);
         if (!starred && context.mounted) showSnack(context, 'Only 3 can be starred. Added without a star.');
       },
     ),
@@ -34,8 +35,8 @@ Future<void> showTaskEditor(BuildContext context, Task task) {
       title: 'Edit task',
       submitLabel: 'Save',
       initial: task,
-      onSubmit: (title, repeat, top, remindAt) async {
-        await repo.edit(task.id, title: title, repeatDaily: repeat, remindAt: remindAt);
+      onSubmit: (title, repeat, top, remindAt, again) async {
+        await repo.edit(task.id, title: title, repeatDaily: repeat, remindAt: remindAt, repeat: again);
         if (top != task.isTop3) {
           final ok = await repo.setTop(task.id, top);
           if (!ok && context.mounted) showSnack(context, 'Only 3 can be starred. Unstar one first.');
@@ -89,7 +90,7 @@ class _TaskForm extends StatefulWidget {
   final String title;
   final String submitLabel;
   final Task? initial;
-  final Future<void> Function(String title, bool repeat, bool top, DateTime? remindAt) onSubmit;
+  final Future<void> Function(String title, bool repeat, bool top, DateTime? remindAt, TaskRepeat? again) onSubmit;
   final Future<void> Function()? onDelete;
 
   @override
@@ -102,6 +103,23 @@ class _TaskFormState extends State<_TaskForm> {
   late bool _top = widget.initial?.isTop3 ?? false;
   late DateTime? _remindAt = widget.initial?.remindAt;
 
+  // Repeat-daily tasks: remind again every [_every] minutes until [_until].
+  late bool _again = widget.initial?.interval ?? false;
+  late int _every = (widget.initial?.remindEvery ?? 0) > 0 ? widget.initial!.remindEvery : 60;
+  late String _until = widget.initial?.remindUntil ?? '21:00';
+  bool _everyOk = true; // false while a typed Custom value is out of range
+
+  bool get _canRepeat => _repeat && _remindAt != null;
+
+  int get _untilMinutes {
+    final p = _until.split(':');
+    return int.parse(p[0]) * 60 + int.parse(p[1]);
+  }
+
+  int get _fromMinutes => _remindAt!.hour * 60 + _remindAt!.minute;
+
+  bool get _rangeValid => _untilMinutes > _fromMinutes;
+
   @override
   void dispose() {
     _text.dispose();
@@ -111,8 +129,23 @@ class _TaskFormState extends State<_TaskForm> {
   Future<void> _submit() async {
     final t = _text.text.trim();
     if (t.isEmpty) return;
+    final again = _canRepeat && _again;
+    if (again && !_rangeValid) {
+      showSnack(context, '"Until" has to be after the reminder time.');
+      return;
+    }
+    if (again && !_everyOk) {
+      showSnack(context, 'Enter $minEvery to $maxEvery minutes between reminders.');
+      return;
+    }
     Navigator.of(context).pop();
-    await widget.onSubmit(t, _repeat, _top, _remindAt);
+    await widget.onSubmit(t, _repeat, _top, _remindAt, again ? TaskRepeat(_every, _until) : null);
+  }
+
+  Future<void> _pickUntil() async {
+    final p = _until.split(':');
+    final t = await showTimePicker(context: context, initialTime: TimeOfDay(hour: int.parse(p[0]), minute: int.parse(p[1])));
+    if (t != null && mounted) setState(() => _until = '${twoDigits(t.hour)}:${twoDigits(t.minute)}');
   }
 
   Future<void> _pickReminder() async {
@@ -182,6 +215,40 @@ class _TaskFormState extends State<_TaskForm> {
                     ),
               onTap: _pickReminder,
             ),
+            // A repeat-daily reminder can come again every few minutes, like a habit's.
+            if (_canRepeat) ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _again,
+                onChanged: (v) => setState(() => _again = v),
+                title: const Text('Remind again'),
+                subtitle: Text(
+                  _again ? 'Until ${formatClock(_until)}, stops once it\'s done' : 'Every few minutes until a set time',
+                ),
+              ),
+              if (_again) ...[
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Until'),
+                  trailing: Text(formatClock(_until), style: context.type.titleMedium),
+                  onTap: _pickUntil,
+                ),
+                EveryPicker(
+                  every: _every,
+                  onChanged: (m) => setState(() {
+                    _everyOk = m != null;
+                    if (m != null) _every = m;
+                  }),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _rangeValid
+                      ? '${(_untilMinutes - _fromMinutes) ~/ _every + 1} reminders a day.'
+                      : '"Until" has to be after the reminder time.',
+                  style: context.type.bodySmall?.copyWith(color: _rangeValid ? null : c.bad),
+                ),
+              ],
+            ],
             const SizedBox(height: 12),
             Row(
               children: [

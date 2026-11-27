@@ -241,7 +241,8 @@ class _TaskTile extends StatelessWidget {
                                     const SizedBox(width: 4),
                                     Text(
                                       task.repeatDaily
-                                          ? formatClock('${task.remindAt!.hour}:${twoDigits(task.remindAt!.minute)}')
+                                          ? '${formatClock('${task.remindAt!.hour}:${twoDigits(task.remindAt!.minute)}')}'
+                                              '${task.interval ? ' to ${formatClock(task.remindUntil!)}' : ''}'
                                           : formatReminder(task.remindAt!, daily: false),
                                       style: context.type.bodySmall?.copyWith(color: tone),
                                     ),

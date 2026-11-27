@@ -13,6 +13,8 @@ class Task {
     required this.doneAt,
     required this.position,
     this.remindAt,
+    this.remindEvery = 0,
+    this.remindUntil,
   });
 
   factory Task.fromRow(Map<String, Object?> r) => Task(
@@ -25,6 +27,8 @@ class Task {
         doneAt: r['done_at'] == null ? null : DateTime.fromMillisecondsSinceEpoch(r['done_at'] as int),
         position: r['position'] as int,
         remindAt: r['remind_at'] == null ? null : DateTime.fromMillisecondsSinceEpoch(r['remind_at'] as int),
+        remindEvery: (r['remind_every'] as int?) ?? 0,
+        remindUntil: r['remind_until'] as String?,
       );
 
   final int id;
@@ -39,6 +43,12 @@ class Task {
   /// Reminder time. Repeat-daily tasks are reminded every day at its time of day.
   final DateTime? remindAt;
 
+  /// Repeat-daily only: remind again every [remindEvery] minutes until [remindUntil] ("HH:mm").
+  final int remindEvery;
+  final String? remindUntil;
+
+  bool get interval => repeatDaily && remindAt != null && remindEvery > 0 && remindUntil != null;
+
   Map<String, Object?> toRow() => {
         'id': id,
         'title': title,
@@ -49,6 +59,8 @@ class Task {
         'done_at': doneAt?.millisecondsSinceEpoch,
         'position': position,
         'remind_at': remindAt?.millisecondsSinceEpoch,
+        'remind_every': remindEvery,
+        'remind_until': remindUntil,
       };
 }
 

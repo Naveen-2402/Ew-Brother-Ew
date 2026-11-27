@@ -8,6 +8,7 @@ import '../../app_controller.dart';
 import '../../core/habit_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
+import '../../core/widgets/every_picker.dart';
 
 /// Create or edit a habit: name, icon, times per day, reminders (off, once, or repeating
 /// every N minutes within a time range).
@@ -22,15 +23,6 @@ Future<void> showHabitEditor(BuildContext context, {Habit? habit}) {
 }
 
 enum _RemindMode { off, once, range }
-
-/// Minutes between interval reminders. 15 is the floor: Android may delay closer alarms anyway.
-const _everyChoices = [15, 30, 45, 60, 90, 120, 180];
-
-/// Limits for a typed ("Custom") interval, in minutes.
-const _minEvery = 15;
-const _maxEvery = 720;
-
-String _everyLabel(int m) => m < 60 ? '$m min' : (m % 60 == 0 ? '${m ~/ 60} h' : '${m ~/ 60} h ${m % 60}');
 
 class _HabitForm extends StatefulWidget {
   const _HabitForm({required this.repo, required this.app, required this.habit, required this.outer});
@@ -58,21 +50,11 @@ class _HabitFormState extends State<_HabitForm> {
   late String _from = widget.habit?.reminderTime ?? '09:00';
   late String _until = widget.habit?.remindUntil ?? '21:00';
   late int _every = (widget.habit?.remindEvery ?? 0) > 0 ? widget.habit!.remindEvery : 60;
-
-  /// A typed interval instead of one of [_everyChoices] (also when a saved one isn't in the list).
-  late bool _custom = !_everyChoices.contains(_every);
-  late final _customText = TextEditingController(text: '$_every');
-
-  /// The typed minutes if they're allowed, else null.
-  int? get _typedEvery {
-    final m = int.tryParse(_customText.text.trim());
-    return m != null && m >= _minEvery && m <= _maxEvery ? m : null;
-  }
+  bool _everyOk = true; // false while a typed Custom value is out of range
 
   @override
   void dispose() {
     _name.dispose();
-    _customText.dispose();
     super.dispose();
   }
 
@@ -108,8 +90,8 @@ class _HabitFormState extends State<_HabitForm> {
       showSnack(context, 'The reminder range has to end after it starts.');
       return;
     }
-    if (_mode == _RemindMode.range && _custom && _typedEvery == null) {
-      showSnack(context, 'Enter $_minEvery to $_maxEvery minutes between reminders.');
+    if (_mode == _RemindMode.range && !_everyOk) {
+      showSnack(context, 'Enter $minEvery to $maxEvery minutes between reminders.');
       return;
     }
     Navigator.of(context).pop();
@@ -246,49 +228,13 @@ class _HabitFormState extends State<_HabitForm> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      Text('Every', style: context.type.labelMedium),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final m in _everyChoices)
-                            ChoiceChip(
-                              label: Text(_everyLabel(m)),
-                              selected: !_custom && _every == m,
-                              onSelected: (_) => setState(() {
-                                _custom = false;
-                                _every = m;
-                              }),
-                            ),
-                          ChoiceChip(
-                            label: const Text('Custom'),
-                            selected: _custom,
-                            onSelected: (_) => setState(() {
-                              _custom = true;
-                              _customText.text = '$_every';
-                            }),
-                          ),
-                        ],
+                      EveryPicker(
+                        every: _every,
+                        onChanged: (m) => setState(() {
+                          _everyOk = m != null;
+                          if (m != null) _every = m;
+                        }),
                       ),
-                      if (_custom) ...[
-                        const SizedBox(height: 10),
-                        TextField(
-                          controller: _customText,
-                          keyboardType: TextInputType.number,
-                          maxLength: 3,
-                          decoration: InputDecoration(
-                            counterText: '',
-                            prefixText: 'Every  ',
-                            suffixText: 'minutes',
-                            errorText: _typedEvery == null ? '$_minEvery to $_maxEvery minutes' : null,
-                          ),
-                          onChanged: (_) => setState(() {
-                            final m = _typedEvery;
-                            if (m != null) _every = m;
-                          }),
-                        ),
-                      ],
                       const SizedBox(height: 8),
                       Text(
                         _rangeValid

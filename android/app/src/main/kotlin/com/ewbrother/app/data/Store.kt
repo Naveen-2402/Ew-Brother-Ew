@@ -287,18 +287,32 @@ class Store(context: Context) {
 
     // ---------- task reminders ----------
 
-    data class TaskReminder(val id: Long, val title: String, val at: Long, val repeatDaily: Boolean, val done: Boolean)
+    /** [every] > 0 with [until] ("HH:mm"): repeat-daily task reminded every [every] minutes until then. */
+    data class TaskReminder(
+        val id: Long,
+        val title: String,
+        val at: Long,
+        val repeatDaily: Boolean,
+        val done: Boolean,
+        val every: Int = 0,
+        val until: String? = null,
+    )
+
+    private fun taskReminderAt(c: android.database.Cursor) = TaskReminder(
+        c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4) == 1,
+        c.getInt(5), if (c.isNull(6)) null else c.getString(6),
+    )
 
     /** Every task with a reminder: open ones, plus done repeat-daily ones (they come back tomorrow). */
     fun taskReminders(): List<TaskReminder> {
         val out = ArrayList<TaskReminder>()
         db.rawQuery(
-            "SELECT id, title, remind_at, repeat_daily, is_done FROM tasks " +
+            "SELECT id, title, remind_at, repeat_daily, is_done, remind_every, remind_until FROM tasks " +
                 "WHERE remind_at IS NOT NULL AND (is_done = 0 OR repeat_daily = 1)",
             null,
         ).use { c ->
             while (c.moveToNext()) {
-                out.add(TaskReminder(c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4) == 1))
+                out.add(taskReminderAt(c))
             }
         }
         return out
@@ -306,10 +320,11 @@ class Store(context: Context) {
 
     fun taskReminder(id: Long): TaskReminder? =
         db.rawQuery(
-            "SELECT id, title, remind_at, repeat_daily, is_done FROM tasks WHERE id = ? AND remind_at IS NOT NULL",
+            "SELECT id, title, remind_at, repeat_daily, is_done, remind_every, remind_until FROM tasks " +
+                "WHERE id = ? AND remind_at IS NOT NULL",
             arrayOf(id.toString()),
         ).use { c ->
-            if (c.moveToFirst()) TaskReminder(c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4) == 1) else null
+            if (c.moveToFirst()) taskReminderAt(c) else null
         }
 
     fun habitDoneCountBetween(fromDay: String, toDay: String): Int =

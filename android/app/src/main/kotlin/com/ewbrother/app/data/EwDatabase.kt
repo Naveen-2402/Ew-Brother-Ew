@@ -43,6 +43,7 @@ class EwDatabase private constructor(context: Context) :
                 1 -> createV1(db)
                 2 -> createV2TaskLog(db)
                 3 -> createV3Counts(db)
+                4 -> createV4TaskInterval(db)
             }
         }
     }
@@ -183,6 +184,12 @@ class EwDatabase private constructor(context: Context) :
         addColumn(db, "tasks", "remind_at", "INTEGER")
     }
 
+    /** v4: repeat-daily tasks can remind every N minutes from remind_at's time until remind_until. */
+    private fun createV4TaskInterval(db: SQLiteDatabase) {
+        addColumn(db, "tasks", "remind_every", "INTEGER NOT NULL DEFAULT 0")
+        addColumn(db, "tasks", "remind_until", "TEXT")
+    }
+
     private fun addColumn(db: SQLiteDatabase, table: String, column: String, type: String) {
         val exists = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
             var found = false
@@ -200,7 +207,7 @@ class EwDatabase private constructor(context: Context) :
 
     companion object {
         const val NAME = "focuspal.db"
-        const val VERSION = 3
+        const val VERSION = 4
 
         @Volatile
         private var instance: EwDatabase? = null

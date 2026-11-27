@@ -112,7 +112,7 @@ class TasksRepository {
 
   /// Returns false if a star was requested but 3 tasks are already starred
   /// (the task is still added, unstarred).
-  Future<bool> add(String title, {bool repeatDaily = false, bool top = false, DateTime? remindAt}) async {
+  Future<bool> add(String title, {bool repeatDaily = false, bool top = false, DateTime? remindAt, TaskRepeat? repeat}) async {
     final t = title.trim();
     if (t.isEmpty) return true;
     final r = await _db.db.rawQuery('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM tasks');
@@ -128,6 +128,7 @@ class TasksRepository {
       'created_at': DateTime.now().millisecondsSinceEpoch,
       'position': r.first['p'] as int,
       'remind_at': remindAt?.millisecondsSinceEpoch,
+      ...TaskRepeat.row(repeatDaily && remindAt != null ? repeat : null),
     });
     await _changed();
     return makeTop == top;
@@ -174,12 +175,17 @@ class TasksRepository {
 
   /// Edit sheet: only the fields the sheet shows. Done state, order and star are left alone,
   /// so a tick made meanwhile (e.g. from a notification) is never undone by saving.
-  Future<void> edit(int id, {required String title, required bool repeatDaily, DateTime? remindAt}) async {
+  Future<void> edit(int id, {required String title, required bool repeatDaily, DateTime? remindAt, TaskRepeat? repeat}) async {
     final t = title.trim();
     if (t.isEmpty) return;
     await _db.db.update(
       'tasks',
-      {'title': t, 'repeat_daily': repeatDaily ? 1 : 0, 'remind_at': remindAt?.millisecondsSinceEpoch},
+      {
+        'title': t,
+        'repeat_daily': repeatDaily ? 1 : 0,
+        'remind_at': remindAt?.millisecondsSinceEpoch,
+        ...TaskRepeat.row(repeatDaily && remindAt != null ? repeat : null),
+      },
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -208,6 +214,17 @@ class TasksRepository {
 }
 
 // ============================================================================ habits
+
+/// A repeat-daily task's reminder repeating every [every] minutes until [until] ("HH:mm").
+class TaskRepeat {
+  const TaskRepeat(this.every, this.until);
+
+  final int every;
+  final String until;
+
+  /// Columns for [r]; null clears them (a single reminder).
+  static Map<String, Object?> row(TaskRepeat? r) => {'remind_every': r?.every ?? 0, 'remind_until': r?.until};
+}
 
 /// How often a habit is done and reminded. [reminder] is the single reminder time, or the
 /// start of the range when [every] > 0 (minutes) and [until] is set.

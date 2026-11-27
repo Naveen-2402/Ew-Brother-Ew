@@ -4,15 +4,18 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import com.ewbrother.app.data.Keys
 import com.ewbrother.app.data.Store
 import java.util.Calendar
 
 /**
  * Schedules the next morning / evening / weekly / per-habit / per-task alarm.
- * Uses inexact setAndAllowWhileIdle: no SCHEDULE_EXACT_ALARM permission needed on Android 14;
- * a reminder may arrive a few minutes late in deep sleep, which is fine for reminders.
- * Every alarm reschedules everything after it fires, so interval reminders walk forward slot by slot.
+ * Exact alarms (setExactAndAllowWhileIdle) so reminders come on time even in Doze: allowed by
+ * USE_EXACT_ALARM on Android 13+ and SCHEDULE_EXACT_ALARM on 12. If the system still says no,
+ * falls back to inexact setAndAllowWhileIdle (may come late, never lost).
+ * Every alarm reschedules everything after it fires, so interval reminders walk forward slot by
+ * slot. Also rescheduled on boot, app update, clock/time zone change and every app open.
  */
 object AlarmScheduler {
     const val KIND_MORNING = "morning"
@@ -61,12 +64,15 @@ object AlarmScheduler {
         store.set(Keys.ALARM_TASK_IDS, Store.toJson(tasks))
     }
 
-    /** Repeat-daily: every day at the reminder's time of day. Otherwise once, if still ahead. */
+    /**
+     * Repeat-daily: every day at the reminder's time of day, or every [Store.TaskReminder.every]
+     * minutes from then until [Store.TaskReminder.until]. Otherwise once, if still ahead.
+     */
     fun taskNext(t: Store.TaskReminder, now: Long): Long? {
         if (t.repeatDaily) {
             val c = Calendar.getInstance()
             c.timeInMillis = t.at
-            return nextDaily("${c.get(Calendar.HOUR_OF_DAY)}:${c.get(Calendar.MINUTE)}", now)
+            return nextSlot("${c.get(Calendar.HOUR_OF_DAY)}:${c.get(Calendar.MINUTE)}", t.until, t.every, now)
         }
         return if (!t.done && t.at > now + 1000) t.at else null
     }
@@ -83,6 +89,8 @@ object AlarmScheduler {
         if (at == null) {
             am.cancel(pi)
             pi.cancel()
+        } else if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         } else {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         }
