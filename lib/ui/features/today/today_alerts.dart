@@ -11,9 +11,11 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/every_picker.dart';
 import '../tasks/task_sheets.dart';
 
-/// Today's "Alerts" section: the next alerts (3, "Show all" for more), + New, and a row to
-/// allow full screen when it's off. An alert rings once at its time with the alarm sound
-/// (full screen when the phone is locked), unless its task or habit is already done.
+/// Today's "Alerts" section: the next alerts (3, "Show all" for more), + New, and a row for each
+/// phone setting that would keep alerts from ringing well (notifications, exact alarms on
+/// Android 12, alarm volume, full screen). An alert rings at its time with the alarm sound at
+/// alarm volume (full screen when the phone is locked) until answered; 10 minutes unanswered, it
+/// snoozes itself and rings again. It doesn't ring if its task or habit is already done.
 class TodayAlerts extends StatefulWidget {
   const TodayAlerts({super.key});
 
@@ -29,7 +31,7 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
   late final _bridge = context.read<NativeBridge>();
   List<Alert> _alerts = const [];
   bool _loaded = false;
-  bool _fullScreen = true;
+  PermissionState _perms = const PermissionState.unknown();
   bool _all = false;
 
   @override
@@ -47,7 +49,7 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  /// Back from the full-screen settings page: check again.
+  /// Back from a settings page: check again.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _load();
@@ -65,7 +67,7 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       _alerts = next;
-      _fullScreen = perms.fullScreen;
+      _perms = perms;
       _loaded = true;
     });
   }
@@ -88,9 +90,25 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _raiseVolume() async {
+    await _bridge.raiseAlarmVolume();
+    await _load();
+  }
+
+  /// A row for a phone setting that keeps alerts from ringing well.
+  Widget _fix(IconData icon, String title, String subtitle, VoidCallback onTap) => ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+        leading: Icon(icon, color: context.ew.warn),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: onTap,
+      );
+
   @override
   Widget build(BuildContext context) {
     final c = context.ew;
+    final p = _perms;
     final shown = _all ? _alerts : _alerts.take(_shown).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -103,15 +121,21 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
             label: const Text('New'),
           ),
         ),
-        if (!_fullScreen)
-          ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-            leading: Icon(Icons.fullscreen_rounded, color: c.warn),
-            title: const Text('Allow full screen'),
-            subtitle: const Text('Off: alerts still ring, as a banner instead of over the lock screen.'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _bridge.openFullScreen,
+        if (!p.alertNotifications)
+          _fix(
+            Icons.notifications_off_rounded,
+            'Turn on alert notifications',
+            'Off: alerts still ring, but you may have to open the app to stop them.',
+            p.notifications ? _bridge.openAlertChannel : _bridge.requestNotifications,
           ),
+        if (!p.exactAlarms)
+          _fix(Icons.alarm_off_rounded, 'Allow alarms', 'Off: alerts can ring late.', _bridge.openExactAlarms),
+        if (!p.alarmVolume)
+          _fix(Icons.volume_off_rounded, 'Alarm volume is off', 'Alerts ring at alarm volume. Tap to turn it up.',
+              _raiseVolume),
+        if (!p.fullScreen)
+          _fix(Icons.fullscreen_rounded, 'Allow full screen',
+              'Off: alerts still ring, as a banner instead of over the lock screen.', _bridge.openFullScreen),
         if (_loaded && _alerts.isEmpty)
           EmptyState(line: 'No alerts.', action: 'New alert', onPressed: _new),
         for (final a in shown)

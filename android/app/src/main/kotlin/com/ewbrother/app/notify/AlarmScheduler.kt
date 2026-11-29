@@ -75,12 +75,14 @@ object AlarmScheduler {
         }
         store.set(Keys.ALARM_TASK_IDS, Store.toJson(tasks))
 
-        // Alerts: same pattern, as alarm clocks. One missed while the phone was off rings at once
-        // (its time has passed); one that rang a day ago and was never answered is dropped.
+        // Alerts: same pattern, as alarm clocks. One missed while the phone was off or the app was
+        // force-stopped, or cut off mid-ring without an answer, rings at once (its time has passed);
+        // one that rang over a day ago and was never answered is dropped.
         Store.jsonList(s[Keys.ALARM_ALERT_IDS]).mapNotNull { it.toLongOrNull() }.forEach { id ->
             set(ctx, REQ_ALERT_BASE + id.toInt(), KIND_ALERT, id, null)
         }
         store.deleteStaleAlerts(now - DAY_MS)
+        store.rearmAlerts(AlertService.ringing.toList())
         val alerts = ArrayList<String>()
         store.pendingAlerts().forEach { (id, at) ->
             set(ctx, REQ_ALERT_BASE + id.toInt(), KIND_ALERT, id, at, clock = true)

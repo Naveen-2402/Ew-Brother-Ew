@@ -14,16 +14,19 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import com.ewbrother.app.R
 import com.ewbrother.app.widget.TodayWidget
+import java.lang.ref.WeakReference
 
 /**
  * An alert full screen, over the lock screen (the alert notification's full-screen intent; the
  * notification also opens it): live clock, a bell with two pulse rings, the kind and the title,
  * then Done / Snooze 10 min / Dismiss. The buttons send the notification's own broadcasts, which
- * stop the sound. Back just closes it: the notification keeps ringing until answered.
+ * stop the sound; then it shows the next ringing alert or closes, also when an alert is answered
+ * on its notification instead. Back just closes it: [AlertService] keeps ringing until answered.
  */
 class AlertActivity : Activity() {
 
     private val pulses = ArrayList<ValueAnimator>()
+    private var shownId = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,49 +57,69 @@ class AlertActivity : Activity() {
                 start()
             }
         }
-        bind(intent)
+        current = WeakReference(this)
+        show(AlertService.Ring.from(intent))
     }
 
     override fun onDestroy() {
         pulses.forEach { it.cancel() }
+        if (current?.get() === this) current = null
         super.onDestroy()
     }
 
-    /** A second alert while this one is open: show the newer one (the older keeps its notification). */
+    /** Opened again (another alert, or its notification tapped): show that one. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        bind(intent)
+        show(AlertService.Ring.from(intent))
     }
 
-    private fun bind(i: Intent) {
-        val id = i.getLongExtra(ActionReceiver.EXTRA_ID, 0)
-        findViewById<TextView>(R.id.alert_title).text = i.getStringExtra(EXTRA_TITLE)
-        findViewById<TextView>(R.id.alert_kind).text = i.getStringExtra(EXTRA_KIND)
+    /** [r] if it's still ringing; if it was already answered, the newest ringing alert; none: close. */
+    private fun show(r: AlertService.Ring?) {
+        val ring = if (r == null || AlertService.isRinging(r.id) == false) AlertService.newest() else r
+        if (ring == null) finish() else bind(ring)
+    }
+
+    private fun bind(r: AlertService.Ring) {
+        shownId = r.id
+        findViewById<TextView>(R.id.alert_title).text = r.title
+        findViewById<TextView>(R.id.alert_kind).text = r.kind
         val done = findViewById<View>(R.id.alert_done)
-        done.visibility = if (i.getBooleanExtra(EXTRA_FOR_ITEM, false)) View.VISIBLE else View.GONE
-        done.setOnClickListener { send(ActionReceiver.ACTION_ALERT_DONE, id) }
-        findViewById<View>(R.id.alert_snooze).setOnClickListener { send(ActionReceiver.ACTION_ALERT_SNOOZE, id) }
-        findViewById<View>(R.id.alert_dismiss).setOnClickListener { send(ActionReceiver.ACTION_ALERT_DISMISS, id) }
+        done.visibility = if (r.forItem) View.VISIBLE else View.GONE
+        done.setOnClickListener { send(ActionReceiver.ACTION_ALERT_DONE, r.id) }
+        findViewById<View>(R.id.alert_snooze).setOnClickListener { send(ActionReceiver.ACTION_ALERT_SNOOZE, r.id) }
+        findViewById<View>(R.id.alert_dismiss).setOnClickListener { send(ActionReceiver.ACTION_ALERT_DISMISS, r.id) }
     }
 
     private fun send(action: String, id: Long) {
         sendBroadcast(Intent(this, ActionReceiver::class.java).setAction(action).putExtra(ActionReceiver.EXTRA_ID, id))
-        finish()
+        next(id)
+    }
+
+    /** [id] was answered (here, on its notification, or timed out): the next ringing alert, or close. */
+    private fun next(id: Long) {
+        if (id != shownId) return
+        val n = AlertService.newest(except = id)
+        if (n == null) finish() else bind(n)
     }
 
     companion object {
-        private const val EXTRA_TITLE = "title"
-        private const val EXTRA_KIND = "kind"
-        private const val EXTRA_FOR_ITEM = "for_item"
+        /** The open alert screen, if any. Main thread. */
+        private var current: WeakReference<AlertActivity>? = null
 
-        /** [kind]: "Task", "Habit" or "Alert". [forItem]: a task or habit, so it gets a Done button. */
-        fun intent(ctx: Context, id: Long, title: String, kind: String, forItem: Boolean): Intent =
-            Intent(ctx, AlertActivity::class.java)
-                .putExtra(ActionReceiver.EXTRA_ID, id)
-                .putExtra(EXTRA_TITLE, title)
-                .putExtra(EXTRA_KIND, kind)
-                .putExtra(EXTRA_FOR_ITEM, forItem)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        /** [id] answered anywhere: an open screen showing it moves on or closes. Main thread. */
+        fun answered(id: Long) {
+            current?.get()?.next(id)
+        }
+
+        /** A new alert started ringing: an open screen shows it (the newest). Main thread. */
+        fun ringingChanged() {
+            val a = current?.get() ?: return
+            val n = AlertService.newest() ?: return
+            if (n.id != a.shownId) a.bind(n)
+        }
+
+        fun intent(ctx: Context, r: AlertService.Ring): Intent =
+            r.into(Intent(ctx, AlertActivity::class.java)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

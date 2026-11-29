@@ -392,9 +392,19 @@ class Store(context: Context) {
 
     fun deleteAlert(id: Long) = db.execSQL("DELETE FROM alerts WHERE id = ?", arrayOf<Any>(id))
 
-    /** Rang before [before] and never answered (e.g. the phone restarted while it rang). */
+    /** Rang before [before] and never answered (e.g. the phone was off for days while it rang). */
     fun deleteStaleAlerts(before: Long) =
         db.execSQL("DELETE FROM alerts WHERE fired = 1 AND ring_at < ?", arrayOf<Any>(before))
+
+    /**
+     * Rang, never answered and no longer ringing (the app was killed or the phone went off while
+     * it rang): back to waiting, so the alarms pass rings it again at once. [ringing]: alerts
+     * ringing right now, left alone.
+     */
+    fun rearmAlerts(ringing: Collection<Long>) {
+        val except = if (ringing.isEmpty()) "" else " AND id NOT IN (${ringing.joinToString(",")})"
+        db.execSQL("UPDATE alerts SET fired = 0 WHERE fired = 1$except")
+    }
 
     // ---------- focus ----------
 

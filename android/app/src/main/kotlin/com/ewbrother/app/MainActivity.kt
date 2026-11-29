@@ -1,11 +1,13 @@
 package com.ewbrother.app
 
 import android.Manifest
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,10 +15,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.util.Log
 import com.ewbrother.app.data.EwDatabase
 import com.ewbrother.app.data.Keys
 import com.ewbrother.app.data.Store
 import com.ewbrother.app.notify.AlarmScheduler
+import com.ewbrother.app.notify.AlertActivity
+import com.ewbrother.app.notify.AlertService
 import com.ewbrother.app.notify.Notifier
 import com.ewbrother.app.service.EwAccessibilityService
 import com.ewbrother.app.usage.UsageReader
@@ -55,6 +60,13 @@ class MainActivity : FlutterActivity() {
             TodayWidget.updateAll(app)
             AlarmScheduler.scheduleAll(app)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // An alert is ringing and no notification can show it (notifications off): its screen.
+        val ringing = AlertService.newest() ?: return
+        if (!Notifier.alertsShown(this)) startActivity(AlertActivity.intent(this, ringing))
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -127,6 +139,27 @@ class MainActivity : FlutterActivity() {
             "openFullScreen" -> { // Android 14+: "Full screen notifications" for Alerts
                 val page = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
                 result.success((Build.VERSION.SDK_INT >= 34 && open(page)) || open(appDetails()))
+            }
+            "openAlertChannel" -> { // the Alerts channel's page (turned off or down to no pop-up)
+                val page = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, Notifier.CH_ALARM)
+                result.success(open(page) || open(appDetails()))
+            }
+            "openExactAlarms" -> { // Android 12 only: "Alarms & reminders" (13+ can't turn it off)
+                result.success(
+                    (Build.VERSION.SDK_INT >= 31 && open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))) ||
+                        open(appDetails())
+                )
+            }
+            "raiseAlarmVolume" -> { // one step up, with the phone's volume slider shown
+                try {
+                    getSystemService(AudioManager::class.java)!!
+                        .adjustStreamVolume(AudioManager.STREAM_ALARM, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+                } catch (e: Exception) {
+                    Log.w("EwBrother", "alarm volume not changed", e)
+                }
+                result.success(true)
             }
             "deviceFamily" -> result.success(Oem.family)
             "openBattery" -> {
@@ -246,6 +279,12 @@ class MainActivity : FlutterActivity() {
             "battery" to pm.isIgnoringBatteryOptimizations(packageName),
             // Alerts full screen when locked (asked for on Android 14+ only).
             "fullScreen" to (Build.VERSION.SDK_INT < 34 || getSystemService(NotificationManager::class.java)!!.canUseFullScreenIntent()),
+            // Alert notifications can pop up: notifications on and the Alerts channel not turned down.
+            "alertNotifications" to Notifier.alertsShown(this),
+            // Alerts on time: always on Android 13+ (USE_EXACT_ALARM); can be turned off on 12.
+            "exactAlarms" to (Build.VERSION.SDK_INT < 31 || getSystemService(AlarmManager::class.java)!!.canScheduleExactAlarms()),
+            // Alerts ring at alarm volume.
+            "alarmVolume" to (getSystemService(AudioManager::class.java)!!.getStreamVolume(AudioManager.STREAM_ALARM) > 0),
         )
     }
 

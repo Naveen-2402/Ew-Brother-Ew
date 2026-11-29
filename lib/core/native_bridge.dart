@@ -11,6 +11,9 @@ class PermissionState {
     required this.notifications,
     required this.battery,
     this.fullScreen = true,
+    this.alertNotifications = true,
+    this.exactAlarms = true,
+    this.alarmVolume = true,
   });
 
   const PermissionState.unknown()
@@ -19,7 +22,10 @@ class PermissionState {
         usage = false,
         notifications = false,
         battery = false,
-        fullScreen = true;
+        fullScreen = true,
+        alertNotifications = true,
+        exactAlarms = true,
+        alarmVolume = true;
 
   final bool accessibility;
   final bool serviceRunning;
@@ -29,6 +35,15 @@ class PermissionState {
 
   /// Alerts may show full screen over the lock screen (only asked for on Android 14+).
   final bool fullScreen;
+
+  /// Alert notifications can pop up: notifications on, the Alerts channel not turned down.
+  final bool alertNotifications;
+
+  /// Alerts ring on time (can only be off on Android 12).
+  final bool exactAlarms;
+
+  /// Alarm volume is above zero (alerts ring at alarm volume).
+  final bool alarmVolume;
 
   bool get counting => accessibility && serviceRunning;
   bool get allCore => counting && usage && notifications;
@@ -65,6 +80,9 @@ class NativeBridge {
         notifications: m['notifications'] ?? false,
         battery: m['battery'] ?? false,
         fullScreen: m['fullScreen'] ?? true,
+        alertNotifications: m['alertNotifications'] ?? true,
+        exactAlarms: m['exactAlarms'] ?? true,
+        alarmVolume: m['alarmVolume'] ?? true,
       );
     } on PlatformException {
       return const PermissionState.unknown();
@@ -76,6 +94,9 @@ class NativeBridge {
   Future<void> requestNotifications() => _call('requestNotifications');
   Future<void> openNotificationSettings() => _call('openNotificationSettings');
   Future<void> openFullScreen() => _call('openFullScreen');
+  Future<void> openAlertChannel() => _call('openAlertChannel');
+  Future<void> openExactAlarms() => _call('openExactAlarms');
+  Future<void> raiseAlarmVolume() => _call('raiseAlarmVolume');
 
   /// Phone maker group: "xiaomi", "samsung", "oppo" (also Realme/OnePlus), "vivo",
   /// "huawei" (also Honor) or "other" (stock Android: Pixel, Motorola, Nokia, ...).

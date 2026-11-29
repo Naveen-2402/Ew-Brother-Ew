@@ -35,15 +35,17 @@ object Notifier {
     private val OLD_ALERT_CHANNELS = listOf("habit_task_reminders")
 
     /** By name, not R.raw id: ids shift when res/raw changes, and a channel keeps its URI forever. */
-    private fun rawSound(ctx: Context, name: String) = Uri.parse("android.resource://${ctx.packageName}/raw/$name")
+    fun rawSound(ctx: Context, name: String): Uri = Uri.parse("android.resource://${ctx.packageName}/raw/$name")
 
     /**
-     * Alerts: the app's alert sound (res/raw/alert_sound.mp3) at alarm volume, repeated until
-     * answered; full screen when locked. A channel's sound is fixed once created, so a new sound
-     * needs a new id; [OLD_ALARM_CHANNELS] are deleted.
+     * Alerts: silent channel, because [AlertService] plays the sound itself (alarm volume, looped)
+     * so notification settings and the shade can't stop it. Heads-up, full screen when locked.
      */
-    private const val CH_ALARM = "alerts_v2"
-    private val OLD_ALARM_CHANNELS = listOf("alerts")
+    const val CH_ALARM = "alerts_ring"
+
+    /** Alerts when [AlertService] can't start: the notification rings by itself (insistent). */
+    private const val CH_ALARM_BACKUP = "alerts_backup"
+    private val OLD_ALARM_CHANNELS = listOf("alerts", "alerts_v2")
 
     const val ID_STATUS = 1
     const val ID_MORNING = 2
@@ -52,6 +54,9 @@ object Notifier {
     const val ID_HABIT_BASE = 1000
     const val ID_TASK_BASE = 2_000_000
     const val ID_ALERT_BASE = 4_000_000
+
+    /** [AlertService]'s own notification (alert ids start at 1, so it never meets ID_ALERT_BASE + id). */
+    const val ID_ALERT_RINGING = ID_ALERT_BASE
     private const val REQ_TASK_DONE_BASE = 3_000_000
 
     fun ensureChannels(ctx: Context) {
@@ -84,7 +89,15 @@ object Notifier {
         OLD_ALARM_CHANNELS.forEach { nm.deleteNotificationChannel(it) }
         nm.createNotificationChannel(
             NotificationChannel(CH_ALARM, "Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Alerts you set for a time. They ring until you answer."
+                description = "Alerts you set for a time. The app plays their sound at alarm volume until you answer."
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_ALARM_BACKUP, "Alerts (backup)", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Used only if an alert can't ring the normal way."
                 setSound(
                     rawSound(ctx, "alert_sound"),
                     AudioAttributes.Builder()
@@ -102,6 +115,14 @@ object Notifier {
     fun canPost(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** Alert notifications can pop up (and go full screen): notifications on, Alerts channel not turned down. */
+    fun alertsShown(ctx: Context): Boolean {
+        if (!nm(ctx).areNotificationsEnabled()) return false
+        ensureChannels(ctx)
+        val importance = nm(ctx).getNotificationChannel(CH_ALARM)?.importance ?: NotificationManager.IMPORTANCE_NONE
+        return importance >= NotificationManager.IMPORTANCE_HIGH
+    }
 
     fun openApp(ctx: Context): PendingIntent {
         val i = Intent(ctx, MainActivity::class.java)
@@ -319,48 +340,68 @@ object Notifier {
 
     /**
      * Alert [alertId] is due. Its task or habit is already done (or gone): removed, no sound.
-     * Otherwise it rings with Done (task or habit only), Snooze 10 min and Dismiss; swiping it away
-     * dismisses. Locked phone: [AlertActivity] full screen; phone in use: a heads-up.
+     * Otherwise [AlertService] rings it; if Android won't start that, a backup notification
+     * rings by itself.
      */
     fun postAlert(ctx: Context, alertId: Long) {
         val store = Store(ctx)
         val today = store.today()
         store.rolloverTasks(LogicalDay.startOf(today, store.resetHour())) // a daily task starts open
         val a = store.alert(alertId, today) ?: return
-        if (a.title == null || a.done) {
+        val title = a.title
+        if (title == null || a.done) {
             store.deleteAlert(alertId)
-        } else {
-            store.setAlertFired(alertId) // ringing: not scheduled again
+            MainActivity.notifyFlutter("dataChanged")
+            return
         }
-        MainActivity.notifyFlutter("dataChanged") // it leaves the app's upcoming list
-        if (a.title == null || a.done || !canPost(ctx)) return
-        ensureChannels(ctx)
-        val req = alertId.toInt()
+        store.setAlertFired(alertId) // ringing: leaves the upcoming list, not scheduled again
+        AlertService.ringing.add(alertId)
+        MainActivity.notifyFlutter("dataChanged")
         val kind = when {
             a.taskId != null -> "Task"
             a.habitId != null -> "Habit"
             else -> "Alert"
         }
+        val r = AlertService.Ring(alertId, title, kind, a.forItem)
+        if (!AlertService.start(ctx, r)) postAlertBackup(ctx, r)
+    }
+
+    /** [r] rings by its own notification sound (insistent), for when [AlertService] can't. */
+    fun postAlertBackup(ctx: Context, r: AlertService.Ring) {
+        if (canPost(ctx)) nm(ctx).notify(ID_ALERT_BASE + r.id.toInt(), alertNotification(ctx, r, fresh = true, backup = true))
+    }
+
+    /**
+     * A ringing alert: Done (task or habit only), Snooze 10 min, Dismiss. Swiping it away snoozes,
+     * so a stray swipe never loses an alert. Locked phone: [AlertActivity] full screen; phone in
+     * use: a heads-up. [fresh]: a new alert (pops up); false: a quiet update. [backup]: rings by
+     * itself on the backup channel.
+     */
+    fun alertNotification(ctx: Context, r: AlertService.Ring, fresh: Boolean, backup: Boolean = false): Notification {
+        ensureChannels(ctx)
+        val req = r.id.toInt()
         val screen = PendingIntent.getActivity(
-            ctx, req, AlertActivity.intent(ctx, alertId, a.title, kind, a.forItem),
+            ctx, req, AlertActivity.intent(ctx, r),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val dismiss = broadcast(ctx, ActionReceiver.ACTION_ALERT_DISMISS, req, alertId)
-        val b = Notification.Builder(ctx, CH_ALARM)
+        val snooze = broadcast(ctx, ActionReceiver.ACTION_ALERT_SNOOZE, req, r.id)
+        val b = Notification.Builder(ctx, if (backup) CH_ALARM_BACKUP else CH_ALARM)
             .setSmallIcon(R.drawable.ic_notif)
             .setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setContentTitle(a.title)
-            .setContentText(if (a.forItem) "$kind alert" else kind)
+            .setContentTitle(r.title)
+            .setContentText(if (r.forItem) "${r.kind} alert" else r.kind)
             .setContentIntent(screen)
             .setFullScreenIntent(screen, true)
-            .setDeleteIntent(dismiss)
-        if (a.forItem) b.addAction(action(ctx, "Done", broadcast(ctx, ActionReceiver.ACTION_ALERT_DONE, req, alertId)))
-        b.addAction(action(ctx, "Snooze 10 min", broadcast(ctx, ActionReceiver.ACTION_ALERT_SNOOZE, req, alertId)))
-        b.addAction(action(ctx, "Dismiss", dismiss))
+            .setDeleteIntent(snooze)
+            .setOngoing(true)
+            .setOnlyAlertOnce(!fresh)
+        if (r.forItem) b.addAction(action(ctx, "Done", broadcast(ctx, ActionReceiver.ACTION_ALERT_DONE, req, r.id)))
+        b.addAction(action(ctx, "Snooze 10 min", snooze))
+        b.addAction(action(ctx, "Dismiss", broadcast(ctx, ActionReceiver.ACTION_ALERT_DISMISS, req, r.id)))
         val n = b.build()
-        n.flags = n.flags or Notification.FLAG_INSISTENT // sound repeats until answered
-        nm(ctx).notify(ID_ALERT_BASE + req, n)
+        if (backup) n.flags = n.flags or Notification.FLAG_INSISTENT // sound repeats until answered
+        return n
     }
 
     // ---------- F12 weekly summary ----------

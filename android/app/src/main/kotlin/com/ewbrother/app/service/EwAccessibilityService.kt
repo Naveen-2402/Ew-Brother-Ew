@@ -21,6 +21,7 @@ import com.ewbrother.app.data.LogicalDay
 import com.ewbrother.app.data.Store
 import com.ewbrother.app.detect.DetectionRules
 import com.ewbrother.app.detect.ReelDetector
+import com.ewbrother.app.notify.AlarmScheduler
 import com.ewbrother.app.notify.Notifier
 import com.ewbrother.app.overlay.Bubble
 import com.ewbrother.app.overlay.OverlayStyle
@@ -148,6 +149,10 @@ class EwAccessibilityService : AccessibilityService() {
         Notifier.refreshStatus(this)
         TodayWidget.updateAll(this)
         MainActivity.notifyFlutter("serviceChanged")
+        // Android binds this service again after a restart or an app update, even where those
+        // broadcasts are blocked (HyperOS without Autostart): put the alarms (alerts) back too.
+        val app = applicationContext
+        Store.runIo { AlarmScheduler.scheduleAll(app) }
     }
 
     override fun onDestroy() {

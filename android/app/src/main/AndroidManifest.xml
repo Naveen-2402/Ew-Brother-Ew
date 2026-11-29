@@ -14,6 +14,12 @@
     <!-- Alerts show full screen over the lock screen (a notification, not "display over other apps"). -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Alerts ring from a foreground service, like alarm clock apps (all granted at install, no prompts).
+         systemExempted is the type for alarms of apps holding USE_EXACT_ALARM; mediaPlayback is its backup. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:label="Ew Brother Ew"
@@ -93,6 +99,12 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
+        <!-- Alerts: plays the alert sound at alarm volume until answered (internal only) -->
+        <service
+            android:name=".notify.AlertService"
+            android:exported="false"
+            android:foregroundServiceType="systemExempted|mediaPlayback" />
+
         <!-- Notification actions, widget taps and alarms (internal only) -->
         <receiver
             android:name=".notify.ActionReceiver"
@@ -106,6 +118,7 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
 

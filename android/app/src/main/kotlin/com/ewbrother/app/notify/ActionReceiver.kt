@@ -82,7 +82,8 @@ class ActionReceiver : BroadcastReceiver() {
                 }
                 AlarmScheduler.scheduleAll(ctx)
             }
-            // Alert buttons (notification and full screen). Each one stops the ringing.
+            // Alert buttons (notification and full screen). Each one stops its ringing
+            // (AlertService.stop, after the database change so the alarms pass sees it answered).
             ACTION_ALERT_DONE -> { // ticks its task, or its habit fully, like the reminders' Done
                 val today = store.today()
                 val a = store.alert(id, today)
@@ -97,19 +98,19 @@ class ActionReceiver : BroadcastReceiver() {
                     }
                 }
                 store.deleteAlert(id)
-                Notifier.cancel(ctx, Notifier.ID_ALERT_BASE + id.toInt())
+                AlertService.stop(ctx, id)
                 afterDataChange(ctx)
                 AlarmScheduler.scheduleAll(ctx) // a done task or habit gets no more reminders
             }
-            ACTION_ALERT_SNOOZE -> {
+            ACTION_ALERT_SNOOZE -> { // also a swipe on its notification, and 10 min unanswered
                 store.snoozeAlert(id, System.currentTimeMillis() + SNOOZE_MS)
-                Notifier.cancel(ctx, Notifier.ID_ALERT_BASE + id.toInt())
+                AlertService.stop(ctx, id)
                 AlarmScheduler.scheduleAll(ctx)
                 MainActivity.notifyFlutter("dataChanged")
             }
             ACTION_ALERT_DISMISS -> {
                 store.deleteAlert(id)
-                Notifier.cancel(ctx, Notifier.ID_ALERT_BASE + id.toInt())
+                AlertService.stop(ctx, id)
                 MainActivity.notifyFlutter("dataChanged")
             }
         }
