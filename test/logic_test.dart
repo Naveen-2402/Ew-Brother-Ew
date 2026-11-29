@@ -23,6 +23,20 @@ void main() {
       expect(d.first, '2026-10-26');
       expect(d.last, '2026-11-01');
     });
+    test('weekBit: Sunday 1, Monday 2, Saturday 64 (same as LogicalDay.kt)', () {
+      expect(LogicalDay.weekBit('2026-11-01'), 1);
+      expect(LogicalDay.weekBit('2026-11-02'), 2);
+      expect(LogicalDay.weekBit('2026-11-07'), 64);
+    });
+  });
+
+  group('habit days', () {
+    test('formatWeekdays names', () {
+      expect(formatWeekdays(127), 'Every day');
+      expect(formatWeekdays(62), 'Weekdays');
+      expect(formatWeekdays(65), 'Weekends');
+      expect(formatWeekdays(2 | 8 | 32), 'Mon, Wed, Fri');
+    });
   });
 
   group('dailyScore', () {

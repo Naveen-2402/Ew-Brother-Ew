@@ -44,18 +44,26 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     _scheduleDayRollover();
   }
 
-  /// Fires at the next reset hour so an app left open overnight moves to the new day.
+  /// Fires at the next "day starts at" hour (or a pending new hour, if sooner) so an app left
+  /// open overnight moves to the new day. It only re-checks, so firing early never changes the day.
   void _scheduleDayRollover() {
     _dayTimer?.cancel();
-    final s = LogicalDay.startOf(today, settings.dayResetHour);
-    // Calendar day + 1 (not +24 h), so clock changes don't make it fire early.
-    final next = DateTime(s.year, s.month, s.day + 1, settings.dayResetHour);
-    final wait = next.difference(DateTime.now()) + const Duration(seconds: 2);
-    _dayTimer = Timer(wait.isNegative ? const Duration(seconds: 2) : wait, () async {
-      if (database.isOpen) await _applyPendingResetHour();
-      _checkDay();
+    final now = DateTime.now();
+    DateTime nextAt(int h) {
+      final t = DateTime(now.year, now.month, now.day, h);
+      return t.isAfter(now) ? t : DateTime(now.year, now.month, now.day + 1, h);
+    }
+
+    var next = nextAt(settings.dayResetHour);
+    final pending = settings.pendingResetHour;
+    if (pending != null && nextAt(pending).isBefore(next)) next = nextAt(pending);
+    _dayTimer = Timer(next.difference(now) + const Duration(seconds: 2), () async {
+      if (database.isOpen) {
+        await reloadSettings(); // the widget or a notification may have applied a new hour
+        await _applyPendingResetHour();
+      }
+      _checkDay(); // also schedules the next check
       if (database.isOpen) signal.bump();
-      _scheduleDayRollover();
     });
   }
 
@@ -92,36 +100,32 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     signal.bump();
   }
 
-  /// Same rule as Store.applyPendingResetHour in Kotlin: a new "day starts at" hour only
-  /// applies once the current day (under the old hour) is over, so it can't reset today's count.
+  /// Same rule as Store.applyPendingResetHour in Kotlin: a new "day starts at" hour applies at
+  /// the first moment it doesn't change which day it is, so it can't reset today or bring back
+  /// yesterday; at most today ends at the new hour.
   Future<void> _applyPendingResetHour() async {
     final next = settings.pendingResetHour;
     if (next == null) return;
-    final current = LogicalDay.keyFor(DateTime.now(), settings.dayResetHour);
-    if (current.compareTo(settings.pendingResetAfter) <= 0) return;
-    await update({
-      SettingsKeys.dayResetHour: '$next',
-      SettingsKeys.dayResetNext: '',
-      SettingsKeys.dayResetNextAfter: '',
-    });
+    final now = DateTime.now();
+    if (LogicalDay.keyFor(now, settings.dayResetHour) != LogicalDay.keyFor(now, next)) return;
+    await update({SettingsKeys.dayResetHour: '$next', SettingsKeys.dayResetNext: ''});
   }
 
-  /// Settings > "New day starts at". Takes effect when the current day ends.
+  /// Settings > "New day starts at": applies right away when that keeps today the same day
+  /// (most of the time), otherwise within a few hours (see [_applyPendingResetHour]).
   Future<void> setResetHour(int hour) async {
     if (hour == settings.dayResetHour) {
-      if (settings.pendingResetHour != null) {
-        await update({SettingsKeys.dayResetNext: '', SettingsKeys.dayResetNextAfter: ''});
-      }
+      if (settings.pendingResetHour != null) await update({SettingsKeys.dayResetNext: ''});
       return;
     }
-    await update({SettingsKeys.dayResetNext: '$hour', SettingsKeys.dayResetNextAfter: today});
+    if (await update({SettingsKeys.dayResetNext: '$hour'})) await _applyPendingResetHour();
   }
 
   void _checkDay() {
     final now = LogicalDay.keyFor(DateTime.now(), settings.dayResetHour);
+    _scheduleDayRollover(); // the hour itself may have changed too
     if (now != today) {
       today = now;
-      _scheduleDayRollover();
       notifyListeners();
     }
   }

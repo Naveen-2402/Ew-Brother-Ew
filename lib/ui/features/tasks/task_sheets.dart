@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/format.dart';
+import '../../../core/logical_day.dart';
 import '../../../data/repositories.dart';
 import '../../../domain/models.dart';
+import '../../app_controller.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/every_picker.dart';
@@ -17,15 +19,22 @@ Future<void> showQuickAddTask(BuildContext context) {
     builder: (ctx) => _TaskForm(
       title: 'New task',
       submitLabel: 'Add task',
-      onSubmit: (title, repeat, top, remindAt, again) async {
-        final starred = await repo.add(title, repeatDaily: repeat, top: top, remindAt: remindAt, repeat: again);
+      onSubmit: (title, repeat, top, remindAt, again, startDay) async {
+        final starred = await repo.add(
+          title,
+          repeatDaily: repeat,
+          top: top,
+          remindAt: remindAt,
+          repeat: again,
+          startDay: startDay,
+        );
         if (!starred && context.mounted) showSnack(context, 'Only 3 can be starred. Added without a star.');
       },
     ),
   );
 }
 
-/// Edit title, repeat, star and reminder; delete.
+/// Edit title, repeat, schedule, star and reminder; delete.
 Future<void> showTaskEditor(BuildContext context, Task task) {
   final repo = context.read<TasksRepository>();
   return showModalBottomSheet<void>(
@@ -35,8 +44,8 @@ Future<void> showTaskEditor(BuildContext context, Task task) {
       title: 'Edit task',
       submitLabel: 'Save',
       initial: task,
-      onSubmit: (title, repeat, top, remindAt, again) async {
-        await repo.edit(task.id, title: title, repeatDaily: repeat, remindAt: remindAt, repeat: again);
+      onSubmit: (title, repeat, top, remindAt, again, startDay) async {
+        await repo.edit(task.id, title: title, repeatDaily: repeat, remindAt: remindAt, repeat: again, startDay: startDay);
         if (top != task.isTop3) {
           final ok = await repo.setTop(task.id, top);
           if (!ok && context.mounted) showSnack(context, 'Only 3 can be starred. Unstar one first.');
@@ -54,16 +63,18 @@ Future<void> showTaskEditor(BuildContext context, Task task) {
 
 /// Picks a reminder. Daily tasks only need a time; others get a date first.
 /// A time already passed today moves to tomorrow (when no date was asked).
-Future<DateTime?> pickTaskReminder(BuildContext context, {DateTime? initial, required bool daily}) async {
+/// [from]: a task scheduled for later; the reminder can't be before that date.
+Future<DateTime?> pickTaskReminder(BuildContext context, {DateTime? initial, required bool daily, DateTime? from}) async {
   final now = DateTime.now();
   final start = initial ?? now.add(const Duration(hours: 1));
-  var day = DateTime(now.year, now.month, now.day);
+  final first = from ?? DateTime(now.year, now.month, now.day);
+  var day = first;
   if (!daily) {
     final picked = await showDatePicker(
       context: context,
-      initialDate: start.isBefore(now) ? now : start,
-      firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: now.add(const Duration(days: 365)),
+      initialDate: start.isBefore(first) ? first : start,
+      firstDate: first,
+      lastDate: first.add(const Duration(days: 365)),
     );
     if (picked == null || !context.mounted) return null;
     day = picked;
@@ -92,7 +103,15 @@ class _TaskForm extends StatefulWidget {
   final String title;
   final String submitLabel;
   final Task? initial;
-  final Future<void> Function(String title, bool repeat, bool top, DateTime? remindAt, TaskRepeat? again) onSubmit;
+  /// [startDay]: "Schedule for later" day key, or null to show it now.
+  final Future<void> Function(
+    String title,
+    bool repeat,
+    bool top,
+    DateTime? remindAt,
+    TaskRepeat? again,
+    String? startDay,
+  ) onSubmit;
   final Future<void> Function()? onDelete;
 
   @override
@@ -102,7 +121,10 @@ class _TaskForm extends StatefulWidget {
 class _TaskFormState extends State<_TaskForm> {
   late final _text = TextEditingController(text: widget.initial?.title ?? '');
   late bool _repeat = widget.initial?.repeatDaily ?? false;
-  late bool _top = widget.initial?.isTop3 ?? false;
+  // "Schedule for later": off by default. On: shows from [_day] (always after today).
+  late bool _later = widget.initial?.scheduledAfter(_today) ?? false;
+  late DateTime _day = _later ? LogicalDay.parse(widget.initial!.startDay!) : _tomorrow;
+  late bool _top = !_later && (widget.initial?.isTop3 ?? false);
   // Once: [_remindAt]. Repeat: every [_every] minutes from [_from] to [_until], daily until done.
   late _RemindMode _mode = switch (widget.initial) {
     Task t when t.interval => _RemindMode.range,
@@ -116,6 +138,14 @@ class _TaskFormState extends State<_TaskForm> {
   late String _until = widget.initial?.remindUntil ?? '21:00';
   late int _every = (widget.initial?.remindEvery ?? 0) > 0 ? widget.initial!.remindEvery : 60;
   bool _everyOk = true; // false while a typed Custom value is out of range
+
+  /// Today's logical day key (the day starts at the reset hour, not midnight).
+  String get _today => context.read<AppController>().today;
+
+  DateTime get _tomorrow {
+    final t = LogicalDay.parse(_today);
+    return DateTime(t.year, t.month, t.day + 1);
+  }
 
   int _minutes(String hhmm) {
     final p = hhmm.split(':');
@@ -150,12 +180,37 @@ class _TaskFormState extends State<_TaskForm> {
       showSnack(context, 'Enter $minEvery to $maxEvery minutes between reminders.');
       return;
     }
+    final startDay = _later ? LogicalDay.format(_day) : null;
+    // Checked again here: the form may have stayed open past the reset hour.
+    if (startDay != null && startDay.compareTo(_today) <= 0) {
+      showSnack(context, 'Pick a day after today, or turn off Schedule for later.');
+      return;
+    }
+    if (startDay != null && _mode == _RemindMode.once && !_repeat && _remindAt != null) {
+      final dayStarts = LogicalDay.startOf(startDay, context.read<AppController>().settings.dayResetHour);
+      if (_remindAt!.isBefore(dayStarts)) {
+        showSnack(context, "The reminder is before the task's day. Pick a later one.");
+        return;
+      }
+    }
     Navigator.of(context).pop();
     await switch (_mode) {
-      _RemindMode.off => widget.onSubmit(t, _repeat, _top, null, null),
-      _RemindMode.once => widget.onSubmit(t, _repeat, _top, _remindAt, null),
-      _RemindMode.range => widget.onSubmit(t, _repeat, _top, _rangeStart, TaskRepeat(_every, _until)),
+      _RemindMode.off => widget.onSubmit(t, _repeat, _top, null, null, startDay),
+      _RemindMode.once => widget.onSubmit(t, _repeat, _top, _remindAt, null, startDay),
+      _RemindMode.range => widget.onSubmit(t, _repeat, _top, _rangeStart, TaskRepeat(_every, _until), startDay),
     };
+  }
+
+  /// "Schedule for later" date: tomorrow to a year ahead (today and earlier can't be picked).
+  Future<void> _pickDay() async {
+    final first = _tomorrow;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _day.isBefore(first) ? first : _day,
+      firstDate: first,
+      lastDate: first.add(const Duration(days: 365)),
+    );
+    if (picked != null && mounted) setState(() => _day = picked);
   }
 
   Future<String?> _pickTime(String current) async {
@@ -165,7 +220,7 @@ class _TaskFormState extends State<_TaskForm> {
   }
 
   Future<void> _pickReminder() async {
-    final at = await pickTaskReminder(context, initial: _remindAt, daily: _repeat);
+    final at = await pickTaskReminder(context, initial: _remindAt, daily: _repeat, from: _later ? _day : null);
     if (at != null && mounted) setState(() => _remindAt = at);
   }
 
@@ -207,10 +262,38 @@ class _TaskFormState extends State<_TaskForm> {
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
+              value: _later,
+              onChanged: (v) => setState(() {
+                _later = v;
+                if (v) _top = false; // stars are for today's list
+              }),
+              title: const Text('Schedule for later'),
+              subtitle: Text(
+                !_later
+                    ? "Off: it shows in today's list"
+                    : _repeat
+                        ? 'Waits under Scheduled, then shows every day from then'
+                        : 'Waits under Scheduled until that day',
+              ),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: _later
+                  ? TimeTile(
+                      label: _repeat ? 'Starts' : 'On',
+                      value: formatDayKey(LogicalDay.format(_day), _today),
+                      onTap: _pickDay,
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
               value: _top,
-              onChanged: (v) => setState(() => _top = v),
+              onChanged: _later ? null : (v) => setState(() => _top = v),
               title: const Text('In my top 3'),
-              subtitle: const Text('Shown on Today and on the pause screen'),
+              subtitle: Text(_later ? 'You can star it on its day' : 'Shown on Today and on the pause screen'),
             ),
             const SizedBox(height: 12),
             // ---- reminder: same Off / Once / Repeat as habits

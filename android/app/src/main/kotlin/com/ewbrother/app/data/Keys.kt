@@ -17,8 +17,7 @@ object Keys {
     const val LIMIT_REELS = "limit_reels"
     const val LIMIT_ACTION = "limit_action" // block | pause30
     const val DAY_RESET_HOUR = "day_reset_hour"
-    const val DAY_RESET_NEXT = "day_reset_next" // pending new hour, "" = none
-    const val DAY_RESET_NEXT_AFTER = "day_reset_next_after" // day key that must end first
+    const val DAY_RESET_NEXT = "day_reset_next" // pending new hour, "" = none (Store.applyPendingResetHour)
     const val MESSAGES = "pause_messages" // JSON array of strings
     const val INTERRUPT_ON = "interrupt_on"
     const val FOCUS_ON = "focus_on"
@@ -37,6 +36,7 @@ object Keys {
     const val EXTRA_REEL_IDS = "extra_reel_ids" // JSON array of view ids added by the user
     const val ALARM_HABIT_IDS = "alarm_habit_ids" // JSON array, internal
     const val ALARM_TASK_IDS = "alarm_task_ids" // JSON array, internal
+    const val ALARM_ALERT_IDS = "alarm_alert_ids" // JSON array, internal
     const val LAST_PRUNE_DAY = "last_prune_day" // internal
 
     const val DEFAULT_MESSAGES =
@@ -60,7 +60,6 @@ object Keys {
         LIMIT_ACTION to "block",
         DAY_RESET_HOUR to "4",
         DAY_RESET_NEXT to "",
-        DAY_RESET_NEXT_AFTER to "",
         MESSAGES to DEFAULT_MESSAGES,
         INTERRUPT_ON to "0",
         FOCUS_ON to "0",
@@ -79,6 +78,7 @@ object Keys {
         EXTRA_REEL_IDS to "[]",
         ALARM_HABIT_IDS to "[]",
         ALARM_TASK_IDS to "[]",
+        ALARM_ALERT_IDS to "[]",
         LAST_PRUNE_DAY to "",
     )
 }

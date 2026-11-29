@@ -61,7 +61,11 @@ class _HabitDetail extends StatelessWidget {
                     children: [
                       Text(h.name, style: context.type.headlineSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
                       Text(
-                        h.multi ? '${h.target} times a day · ${habitReminderText(h)}' : habitReminderText(h),
+                        [
+                          if (h.days != Habit.everyDay) formatWeekdays(h.days),
+                          if (h.multi) '${h.target} times a day',
+                          habitReminderText(h),
+                        ].join(' · '),
                         style: context.type.bodySmall,
                       ),
                     ],
@@ -102,7 +106,7 @@ class _HabitDetail extends StatelessWidget {
                 ),
               ],
             ),
-            if (!status.doneToday && status.streak > 0)
+            if (status.dueToday && !status.doneToday && status.streak > 0)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
@@ -129,7 +133,7 @@ class _HabitDetail extends StatelessWidget {
             const SizedBox(height: 18),
             Text('Last 5 weeks', style: context.type.titleSmall),
             const SizedBox(height: 10),
-            _Calendar(done: status.doneDays, today: today),
+            _Calendar(done: status.doneDays, today: today, habit: h),
             const SizedBox(height: 20),
             Row(
               children: [
@@ -173,12 +177,14 @@ class _Fig extends StatelessWidget {
   }
 }
 
-/// Five weeks, Monday first, ending with the current week. Done days filled, today outlined.
+/// Five weeks, Monday first, ending with the current week. Done days filled, today outlined,
+/// rest days (not one of the habit's days) left unfilled so they don't read as missed.
 class _Calendar extends StatelessWidget {
-  const _Calendar({required this.done, required this.today});
+  const _Calendar({required this.done, required this.today, required this.habit});
 
   final Set<String> done;
   final String today;
+  final Habit habit;
 
   @override
   Widget build(BuildContext context) {
@@ -207,7 +213,7 @@ class _Calendar extends StatelessWidget {
                   Expanded(
                     child: () {
                       final key = cells[w * 7 + i];
-                      final future = key.compareTo(today) > 0;
+                      final blank = key.compareTo(today) > 0 || !habit.dueOn(key); // future or rest day
                       final isDone = done.contains(key);
                       final isToday = key == today;
                       return Center(
@@ -216,7 +222,7 @@ class _Calendar extends StatelessWidget {
                           height: 32,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: isDone ? c.good : (future ? Colors.transparent : c.surfaceHigh.withValues(alpha: 0.6)),
+                            color: isDone ? c.good : (blank ? Colors.transparent : c.surfaceHigh.withValues(alpha: 0.6)),
                             borderRadius: BorderRadius.circular(10),
                             border: isToday ? Border.all(color: c.text, width: 1.5) : null,
                           ),
@@ -225,7 +231,7 @@ class _Calendar extends StatelessWidget {
                             style: ewText(
                               12,
                               isToday ? 700 : 520,
-                              color: isDone ? c.onAccent : (future ? c.surfaceHigh : c.muted),
+                              color: isDone ? c.onAccent : (blank ? c.surfaceHigh : c.muted),
                             ),
                           ),
                         ),

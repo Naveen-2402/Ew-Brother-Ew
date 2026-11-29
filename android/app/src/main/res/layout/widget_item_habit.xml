@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One habit in the scrolling grid (widget_today_scroll.xml). Same as a WidgetHabitChip, but
+     full column width, no margin and visible: list rows ignore weights, the grid spaces them. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_item"
+    android:layout_width="match_parent"
+    android:layout_height="30dp"
+    android:background="@drawable/widget_chip_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="4dp"
+    android:paddingEnd="2dp">
+
+    <ImageView
+        android:id="@+id/w_item_icon"
+        style="@style/WidgetHabitTick"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/w_item_text"
+        style="@style/WidgetHabitText" />
+
+    <ImageView
+        android:id="@+id/w_item_minus"
+        style="@style/WidgetHabitStep"
+        android:contentDescription="One less"
+        android:src="@drawable/ic_w_minus" />
+
+    <ImageView
+        android:id="@+id/w_item_plus"
+        style="@style/WidgetHabitStep"
+        android:contentDescription="One more"
+        android:src="@drawable/ic_w_plus" />
+</LinearLayout>

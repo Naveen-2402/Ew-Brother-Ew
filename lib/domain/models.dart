@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/logical_day.dart';
 import '../data/settings_keys.dart';
 
 class Task {
@@ -15,6 +16,7 @@ class Task {
     this.remindAt,
     this.remindEvery = 0,
     this.remindUntil,
+    this.startDay,
   });
 
   factory Task.fromRow(Map<String, Object?> r) => Task(
@@ -29,6 +31,7 @@ class Task {
         remindAt: r['remind_at'] == null ? null : DateTime.fromMillisecondsSinceEpoch(r['remind_at'] as int),
         remindEvery: (r['remind_every'] as int?) ?? 0,
         remindUntil: r['remind_until'] as String?,
+        startDay: r['start_day'] as String?,
       );
 
   final int id;
@@ -48,7 +51,13 @@ class Task {
   final int remindEvery;
   final String? remindUntil;
 
+  /// "Schedule for later": the logical day key ("yyyy-MM-dd") it first shows on. null = shows now.
+  final String? startDay;
+
   bool get interval => remindAt != null && remindEvery > 0 && remindUntil != null;
+
+  /// Still waiting for its day (shown only under "Scheduled").
+  bool scheduledAfter(String today) => startDay != null && startDay!.compareTo(today) > 0;
 
   Map<String, Object?> toRow() => {
         'id': id,
@@ -62,6 +71,7 @@ class Task {
         'remind_at': remindAt?.millisecondsSinceEpoch,
         'remind_every': remindEvery,
         'remind_until': remindUntil,
+        'start_day': startDay,
       };
 }
 
@@ -77,7 +87,11 @@ class Habit {
     this.remindEvery = 0,
     this.remindUntil,
     this.createdAt,
+    this.days = everyDay,
   });
+
+  /// All seven weekday bits set.
+  static const everyDay = 127;
 
   factory Habit.fromRow(Map<String, Object?> r) => Habit(
         id: r['id'] as int,
@@ -90,6 +104,7 @@ class Habit {
         remindEvery: (r['remind_every'] as int?) ?? 0,
         remindUntil: r['remind_until'] as String?,
         createdAt: r['created_at'] == null ? null : DateTime.fromMillisecondsSinceEpoch(r['created_at'] as int),
+        days: switch (((r['days'] as int?) ?? everyDay) & everyDay) { 0 => everyDay, final d => d },
       );
 
   final int id;
@@ -111,6 +126,13 @@ class Habit {
   final String? remindUntil;
   final DateTime? createdAt;
 
+  /// Weekdays it's due on, one bit each: Sunday = 1 ... Saturday = 64 ([LogicalDay.weekBit]).
+  final int days;
+
+  /// Due on the day [key]. On other days it rests: hidden from Today, the widget and
+  /// reminders, and it doesn't break the streak.
+  bool dueOn(String key) => (days & LogicalDay.weekBit(key)) != 0;
+
   bool get multi => target > 1;
   bool get interval => reminderTime != null && remindEvery > 0 && remindUntil != null;
 }
@@ -121,6 +143,8 @@ class HabitStatus {
     required this.doneToday,
     required this.streak,
     required this.last7,
+    this.dueToday = true,
+    this.due7 = const [true, true, true, true, true, true, true],
     this.count = 0,
     this.bestStreak = 0,
     this.doneLast30 = 0,
@@ -136,13 +160,20 @@ class HabitStatus {
   /// Oldest first, today last.
   final List<bool> last7;
 
+  /// False on a rest day (not one of the habit's days).
+  final bool dueToday;
+
+  /// Same days as [last7]: due that day or resting.
+  final List<bool> due7;
+
   /// Times done today (for habits done several times a day).
   final int count;
 
   /// Longest run of done days (within the last 400 days).
   final int bestStreak;
 
-  /// Done days in the last 30 days, out of [daysLast30] (fewer when the habit is newer).
+  /// Done days in the last 30 days, out of [daysLast30]: the days it was due or done
+  /// (fewer when the habit is newer or rests on some days).
   final int doneLast30;
   final int daysLast30;
 
@@ -153,6 +184,18 @@ class HabitStatus {
   final Set<String> doneDays;
 
   int get rate30 => daysLast30 <= 0 ? 0 : (doneLast30 * 100 / daysLast30).round();
+}
+
+/// An alert waiting to ring: once at [at], for a task ([taskId]), a habit ([habitId]) or free text.
+/// [title] is that task's title, habit's name or the text.
+class Alert {
+  const Alert({required this.id, required this.at, required this.title, this.taskId, this.habitId});
+
+  final int id;
+  final DateTime at;
+  final String title;
+  final int? taskId;
+  final int? habitId;
 }
 
 class ReelDay {
@@ -226,14 +269,11 @@ class AppSettings {
       _s(SettingsKeys.limitAction, 'block') == 'pause30' ? LimitAction.pause30 : LimitAction.block;
   int get dayResetHour => _i(SettingsKeys.dayResetHour, 4).clamp(0, 23);
 
-  /// A changed "day starts at" hour waiting for the current day to end, or null.
+  /// A changed "day starts at" hour waiting until it no longer changes which day it is, or null.
   int? get pendingResetHour {
     final v = int.tryParse(_raw[SettingsKeys.dayResetNext] ?? '');
     return v?.clamp(0, 23);
   }
-
-  /// The day key that has to end before [pendingResetHour] applies.
-  String get pendingResetAfter => _s(SettingsKeys.dayResetNextAfter, '');
   List<String> get messages => _list(SettingsKeys.messages);
   bool get interruptOn => _b(SettingsKeys.interruptOn, false);
   bool get focusOn => _b(SettingsKeys.focusOn, false);

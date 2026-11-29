@@ -39,6 +39,7 @@ Future<void> main() async {
         Provider<ReelsRepository>(create: (_) => ReelsRepository(database)),
         Provider<TasksRepository>(create: (_) => TasksRepository(database, bridge, signal, () => app.dayStart)),
         Provider<HabitsRepository>(create: (_) => HabitsRepository(database, bridge, signal)),
+        Provider<AlertsRepository>(create: (_) => AlertsRepository(database, bridge, signal)),
         Provider<UsageRepository>(create: (_) => UsageRepository(database, bridge)),
         Provider<GamesRepository>(create: (_) => GamesRepository(database)),
         Provider<HistoryRepository>(

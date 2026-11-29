@@ -1,6 +1,7 @@
 package com.ewbrother.app
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
@@ -123,6 +124,10 @@ class MainActivity : FlutterActivity() {
                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
                 result.success(open(settings) || open(appDetails()))
             }
+            "openFullScreen" -> { // Android 14+: "Full screen notifications" for Alerts
+                val page = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
+                result.success((Build.VERSION.SDK_INT >= 34 && open(page)) || open(appDetails()))
+            }
             "deviceFamily" -> result.success(Oem.family)
             "openBattery" -> {
                 // "unrestricted": Android's one-tap "allow" dialog while still restricted.
@@ -239,6 +244,8 @@ class MainActivity : FlutterActivity() {
             "usage" to UsageReader.hasAccess(this),
             "notifications" to Notifier.canPost(this),
             "battery" to pm.isIgnoringBatteryOptimizations(packageName),
+            // Alerts full screen when locked (asked for on Android 14+ only).
+            "fullScreen" to (Build.VERSION.SDK_INT < 34 || getSystemService(NotificationManager::class.java)!!.canUseFullScreenIntent()),
         )
     }
 

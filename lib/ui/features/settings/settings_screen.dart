@@ -9,6 +9,7 @@ import '../../../domain/models.dart';
 import '../../app_controller.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
+import 'alerts_screen.dart';
 import 'detection_screen.dart';
 import 'focus_apps_screen.dart';
 import 'messages_screen.dart';
@@ -144,25 +145,6 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
               ],
-              SliderTile(
-                title: 'New day starts at',
-                value: s.pendingResetHour ?? s.dayResetHour,
-                min: 0,
-                max: 23,
-                divisions: 23,
-                label: formatHour,
-                onSaved: app.setResetHour,
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                child: Text(
-                  s.pendingResetHour == null
-                      ? "Changes apply from the next day, so today's count can't be reset."
-                      : 'Today runs until ${formatHour(s.dayResetHour)}. '
-                          'From then, a new day starts at ${formatHour(s.pendingResetHour!)}.',
-                  style: context.type.bodySmall,
-                ),
-              ),
             ],
           ),
           SettingsGroup(
@@ -203,6 +185,32 @@ class SettingsScreen extends StatelessWidget {
           SettingsGroup(
             title: 'Reminders',
             children: [
+              SliderTile(
+                title: 'New day starts at',
+                value: (s.pendingResetHour ?? s.dayResetHour).clamp(0, 5),
+                min: 0,
+                max: 5,
+                divisions: 5,
+                label: formatHour,
+                onSaved: app.setResetHour,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: Text(
+                  s.pendingResetHour == null
+                      ? 'Tasks and habits reset and the reel count starts again. A change never resets today.'
+                      : 'Switches to ${formatHour(s.pendingResetHour!)} at '
+                          '${formatHour(s.pendingResetHour! > s.dayResetHour ? s.pendingResetHour! : s.dayResetHour)}, '
+                          'so today is not cut short or reset.',
+                  style: context.type.bodySmall,
+                ),
+              ),
+              ListTile(
+                title: const Text('Alerts'),
+                subtitle: const Text('Ring at a time for a task, a habit or anything, unless it is done'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _push(context, const AlertsScreen()),
+              ),
               SwitchListTile(
                 value: s.morningOn,
                 onChanged: (v) => app.setFlag(SettingsKeys.morningOn, v),

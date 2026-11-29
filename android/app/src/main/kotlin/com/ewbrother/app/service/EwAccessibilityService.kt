@@ -182,11 +182,15 @@ class EwAccessibilityService : AccessibilityService() {
         val memOverride = settings[Keys.FOCUS_OVERRIDE_UNTIL]?.toLongOrNull() ?: 0L
         val dbOverride = fresh[Keys.FOCUS_OVERRIDE_UNTIL]?.toLongOrNull() ?: 0L
         if (memOverride > dbOverride) fresh[Keys.FOCUS_OVERRIDE_UNTIL] = memOverride.toString()
+        val hourChanged = fresh[Keys.DAY_RESET_HOUR] != settings[Keys.DAY_RESET_HOUR] ||
+            fresh[Keys.DAY_RESET_NEXT] != settings[Keys.DAY_RESET_NEXT]
         settings = fresh
         detector.extraIds = Store.jsonList(settings[Keys.EXTRA_REEL_IDS]).toSet()
         if (full || day.isEmpty()) {
             loadDay(LogicalDay.keyFor(trustedNow(), resetHour()))
         } else {
+            // "New day starts at" changed: today now ends at a different time.
+            if (hourChanged) computeDayEnd()
             ensureToday(trustedNow())
         }
         scheduleFocusCheck()
@@ -788,9 +792,9 @@ class EwAccessibilityService : AccessibilityService() {
      */
     private fun ensureToday(now: Long) {
         if (day.isNotEmpty() && SystemClock.elapsedRealtime() < dayEndElapsed) return
-        // The day is over: a changed "day starts at" hour takes effect now.
+        // The day is over: a changed "day starts at" hour takes effect now (Store tells the app).
         val applied = try {
-            store.applyPendingResetHour(force = true)
+            store.applyPendingResetHour(now)
         } catch (e: Exception) {
             false
         }
@@ -802,7 +806,6 @@ class EwAccessibilityService : AccessibilityService() {
             } catch (e: Exception) {
                 Log.w(TAG, "settings reload failed", e)
             }
-            MainActivity.notifyFlutter("settingsChanged")
         }
         val byClock = LogicalDay.keyFor(now, resetHour())
         val rollover = day.isNotEmpty()
@@ -814,10 +817,14 @@ class EwAccessibilityService : AccessibilityService() {
         TodayWidget.updateAll(this)
     }
 
-    /** When the current [day] ends, measured on the uptime clock. */
+    /**
+     * When the current [day] ends, measured on the uptime clock. A pending "day starts at" hour
+     * is applied by then (Store.applyPendingResetHour), so today ends at the later of the two.
+     */
     private fun computeDayEnd() {
         val c = Calendar.getInstance()
-        c.timeInMillis = LogicalDay.startOf(day, resetHour())
+        val pending = settings[Keys.DAY_RESET_NEXT]?.toIntOrNull()?.coerceIn(0, 23) ?: 0
+        c.timeInMillis = LogicalDay.startOf(day, maxOf(resetHour(), pending))
         c.add(Calendar.DAY_OF_MONTH, 1)
         dayEndElapsed = SystemClock.elapsedRealtime() + (c.timeInMillis - trustedNow())
     }

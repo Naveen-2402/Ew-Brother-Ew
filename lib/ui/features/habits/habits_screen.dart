@@ -40,10 +40,10 @@ class HabitsScreen extends StatelessWidget {
               ],
             ),
           ),
-          if (vm.loaded && vm.habits.isNotEmpty)
+          if (vm.loaded && vm.dueToday > 0)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: _DayTally(done: vm.doneToday, total: vm.habits.length),
+              child: _DayTally(done: vm.doneToday, total: vm.dueToday),
             ),
           if (vm.loaded && vm.habits.isEmpty)
             Padding(
@@ -145,15 +145,17 @@ class _HabitRow extends StatelessWidget {
     final c = context.ew;
     final done = status.doneToday;
     final h = status.habit;
+    // Rest day: faded and can't be ticked; long-press and the streak still work.
+    final resting = !status.dueToday;
 
     return InkWell(
-      onTap: onTap,
+      onTap: resting ? null : onTap,
       onLongPress: () => showHabitEditor(context, habit: h),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 14, 8, 14),
         child: Row(
           children: [
-            _TickBox(habit: h, done: done, count: status.count),
+            Opacity(opacity: resting ? 0.45 : 1, child: _TickBox(habit: h, done: done, count: status.count)),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -163,14 +165,17 @@ class _HabitRow extends StatelessWidget {
                     h.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: context.type.titleMedium?.copyWith(color: done ? c.muted : c.text),
+                    style: context.type.titleMedium?.copyWith(color: done || resting ? c.muted : c.text),
                   ),
-                  if (h.multi) ...[
+                  if (resting) ...[
+                    const SizedBox(height: 2),
+                    Text('Rest day · ${formatWeekdays(h.days)}', style: context.type.bodySmall),
+                  ] else if (h.multi) ...[
                     const SizedBox(height: 6),
                     _CountLine(count: status.count, target: h.target, onMinus: onMinus),
                   ],
                   const SizedBox(height: 8),
-                  _WeekStrip(week: week, last7: status.last7),
+                  _WeekStrip(week: week, last7: status.last7, due7: status.due7),
                   if (h.reminderTime != null) ...[
                     const SizedBox(height: 6),
                     Row(
@@ -290,11 +295,13 @@ class _CountLine extends StatelessWidget {
 }
 
 /// Seven short bars, oldest left, today right. Day letters underneath, today in full ink.
+/// A rest day that wasn't done is a thin dash instead of an empty bar.
 class _WeekStrip extends StatelessWidget {
-  const _WeekStrip({required this.week, required this.last7});
+  const _WeekStrip({required this.week, required this.last7, required this.due7});
 
   final List<String> week;
   final List<bool> last7;
+  final List<bool> due7;
 
   @override
   Widget build(BuildContext context) {
@@ -306,13 +313,18 @@ class _WeekStrip extends StatelessWidget {
           if (i > 0) const SizedBox(width: 4),
           Column(
             children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                width: 20,
+              SizedBox(
                 height: 7,
-                decoration: BoxDecoration(
-                  color: last7[i] ? c.good : c.surfaceHigh,
-                  borderRadius: BorderRadius.circular(2),
+                child: Center(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    width: 20,
+                    height: last7[i] || due7[i] ? 7 : 2,
+                    decoration: BoxDecoration(
+                      color: last7[i] ? c.good : c.surfaceHigh,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 3),

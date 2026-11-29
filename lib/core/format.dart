@@ -40,6 +40,16 @@ String formatReminder(DateTime at, {required bool daily, DateTime? now}) {
 
 const weekdayShort = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const weekdayLong = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/// Habit days (bit 0 = Sunday ... bit 6 = Saturday): "Every day", "Weekdays", "Weekends",
+/// or the days, Sunday first, e.g. "Mon, Wed, Fri".
+String formatWeekdays(int days) => switch (days & 127) {
+      127 => 'Every day',
+      62 => 'Weekdays',
+      65 => 'Weekends',
+      final d => [for (var i = 0; i < 7; i++) if ((d & (1 << i)) != 0) weekdayShort[(i + 6) % 7]].join(', '),
+    };
+
 const monthLong = [
   'January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December',
@@ -47,13 +57,14 @@ const monthLong = [
 
 const monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/// "Today", "Yesterday", "Tue 21 Oct" (year added when not this year).
+/// "Today", "Yesterday", "Tomorrow", "Tue 21 Oct" (year added when not this year).
 String formatDayKey(String key, String today) {
   final d = DateTime.parse(key);
   final t = DateTime.parse(today);
   final diff = DateTime(t.year, t.month, t.day).difference(DateTime(d.year, d.month, d.day)).inDays;
   if (diff == 0) return 'Today';
   if (diff == 1) return 'Yesterday';
+  if (diff == -1) return 'Tomorrow';
   final base = '${weekdayShort[d.weekday - 1]} ${d.day} ${monthShort[d.month - 1]}';
   return d.year == t.year ? base : '$base ${d.year}';
 }

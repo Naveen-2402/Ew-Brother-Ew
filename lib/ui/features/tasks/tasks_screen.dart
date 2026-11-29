@@ -9,8 +9,8 @@ import 'task_sheets.dart';
 import 'tasks_view_model.dart';
 
 /// Swipe right to complete, swipe left to delete, long-press and drag to reorder,
-/// tap to edit. "+ New" opens the full form (as on Habits); the quick-add bar at the bottom is
-/// for typing several tasks in a row with one hand.
+/// tap to edit. "+ New" opens the full form (as on Habits). Tasks scheduled for a later day
+/// wait under "Scheduled" and join the list by themselves on that day.
 class TasksScreen extends StatelessWidget {
   const TasksScreen({super.key});
 
@@ -49,7 +49,7 @@ class TasksScreen extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: vm.loaded && vm.open.isEmpty && vm.doneToday.isEmpty
+            child: vm.loaded && vm.open.isEmpty && vm.doneToday.isEmpty && vm.scheduled.isEmpty
                 ? Align(
                     alignment: Alignment.bottomCenter,
                     child: Padding(
@@ -75,23 +75,33 @@ class TasksScreen extends StatelessWidget {
                         child: _SwipeTask(task: t, vm: vm),
                       );
                     },
-                    footer: vm.doneToday.isEmpty
+                    footer: vm.doneToday.isEmpty && vm.scheduled.isEmpty
                         ? null
                         : Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const SectionTitle('Done today'),
-                              for (final t in vm.doneToday)
-                                _TaskTile(
-                                  task: t,
-                                  onCheck: () => vm.reopen(t),
-                                  onTap: () => showTaskEditor(context, t),
-                                ),
+                              if (vm.doneToday.isNotEmpty) ...[
+                                const SectionTitle('Done today'),
+                                for (final t in vm.doneToday)
+                                  _TaskTile(
+                                    task: t,
+                                    onCheck: () => vm.reopen(t),
+                                    onTap: () => showTaskEditor(context, t),
+                                  ),
+                              ],
+                              if (vm.scheduled.isNotEmpty) ...[
+                                const SectionTitle('Scheduled'),
+                                for (final t in vm.scheduled)
+                                  _TaskTile(
+                                    task: t,
+                                    day: formatDayKey(t.startDay!, vm.app.today),
+                                    onTap: () => showTaskEditor(context, t),
+                                  ),
+                              ],
                             ],
                           ),
                   ),
           ),
-          _QuickAddBar(vm: vm),
         ],
       ),
     );
@@ -177,12 +187,17 @@ class _SwipeBg extends StatelessWidget {
 }
 
 class _TaskTile extends StatelessWidget {
-  const _TaskTile({required this.task, required this.onCheck, required this.onTap, this.trailing});
+  const _TaskTile({required this.task, required this.onTap, this.onCheck, this.trailing, this.day});
 
   final Task task;
-  final VoidCallback onCheck;
   final VoidCallback onTap;
+
+  /// Tick circle. Not given for a scheduled task (it can't be ticked before its day).
+  final VoidCallback? onCheck;
   final Widget? trailing;
+
+  /// Scheduled task: its day ("Tomorrow", "Wed 3 Dec"), shown with a calendar icon.
+  final String? day;
 
   @override
   Widget build(BuildContext context) {
@@ -197,7 +212,10 @@ class _TaskTile extends StatelessWidget {
             padding: const EdgeInsets.only(left: 8, right: 4),
             child: Row(
               children: [
-                CheckDot(done: task.isDone, onTap: onCheck),
+                if (onCheck != null)
+                  CheckDot(done: task.isDone, onTap: onCheck!)
+                else
+                  SizedBox.square(dimension: 48, child: Icon(Icons.event_outlined, size: 22, color: c.muted)),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -213,10 +231,12 @@ class _TaskTile extends StatelessWidget {
                           decorationColor: c.muted,
                         ),
                       ),
-                      if (task.repeatDaily || task.remindAt != null)
+                      if (day != null || task.repeatDaily || task.remindAt != null)
                         Wrap(
                           spacing: 12,
                           children: [
+                            if (day != null)
+                              Text(day!, style: context.type.bodySmall?.copyWith(color: c.text)),
                             if (task.repeatDaily)
                               Row(
                                 mainAxisSize: MainAxisSize.min,
@@ -258,174 +278,6 @@ class _TaskTile extends StatelessWidget {
                 ?trailing,
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickAddBar extends StatefulWidget {
-  const _QuickAddBar({required this.vm});
-
-  final TasksViewModel vm;
-
-  @override
-  State<_QuickAddBar> createState() => _QuickAddBarState();
-}
-
-class _QuickAddBarState extends State<_QuickAddBar> {
-  final _text = TextEditingController();
-  final _focus = FocusNode();
-  bool _repeat = false;
-  bool _top = false;
-  DateTime? _remindAt;
-
-  @override
-  void dispose() {
-    _text.dispose();
-    _focus.dispose();
-    super.dispose();
-  }
-
-  Future<void> _add() async {
-    final t = _text.text.trim();
-    if (t.isEmpty) return;
-    _text.clear();
-    final starred = await widget.vm.add(t, repeat: _repeat, top: _top, remindAt: _remindAt);
-    if (!mounted) return;
-    tickHaptic();
-    if (!starred) showSnack(context, 'Only 3 can be starred. Added without a star.');
-    // Star and reminder are per task; "repeat daily" stays on for a run of daily tasks.
-    setState(() {
-      _top = false;
-      _remindAt = null;
-    });
-    _focus.requestFocus(); // keep the keyboard up for the next one
-  }
-
-  Future<void> _toggleRemind() async {
-    if (_remindAt != null) {
-      setState(() => _remindAt = null);
-      return;
-    }
-    final at = await pickTaskReminder(context, daily: _repeat);
-    if (at != null && mounted) setState(() => _remindAt = at);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ew;
-    return Container(
-      decoration: BoxDecoration(
-        color: c.bg,
-        border: Border(top: BorderSide(color: c.surfaceHigh)),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 2, 8, 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _text,
-                  focusNode: _focus,
-                  style: context.type.bodyLarge,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _add(),
-                  maxLength: maxTitleLength,
-                  decoration: const InputDecoration(
-                    counterText: '',
-                    hintText: 'Add a task',
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.symmetric(vertical: 14),
-                  ),
-                ),
-              ),
-              TextButton(onPressed: _add, child: const Text('Add')),
-            ],
-          ),
-          Row(
-            children: [
-              _Flag(
-                label: 'Repeat daily',
-                on: _repeat,
-                color: c.good,
-                onTap: () => setState(() => _repeat = !_repeat),
-              ),
-              const SizedBox(width: 8),
-              _Flag(
-                label: 'Top 3',
-                on: _top,
-                color: c.warn,
-                onTap: () => setState(() => _top = !_top),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: _Flag(
-                  label: _remindAt == null ? 'Remind' : formatReminder(_remindAt!, daily: _repeat),
-                  on: _remindAt != null,
-                  color: c.shorts,
-                  onTap: _toggleRemind,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Small toggle for the quick-add bar. Outlined when off, tinted when on.
-class _Flag extends StatelessWidget {
-  const _Flag({required this.label, required this.on, required this.color, required this.onTap});
-
-  final String label;
-  final bool on;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ew;
-    return Semantics(
-      button: true,
-      toggled: on,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: on ? color.withValues(alpha: 0.14) : Colors.transparent,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: on ? color.withValues(alpha: 0.6) : c.surfaceHigh, width: 1.5),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (on) ...[
-                Icon(Icons.check_rounded, size: 16, color: color),
-                const SizedBox(width: 4),
-              ],
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.type.labelMedium?.copyWith(color: on ? color : c.muted),
-                ),
-              ),
-            ],
           ),
         ),
       ),

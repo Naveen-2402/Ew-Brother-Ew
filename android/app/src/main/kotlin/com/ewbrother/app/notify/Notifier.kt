@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import com.ewbrother.app.MainActivity
@@ -29,12 +30,16 @@ object Notifier {
     /** Habit and task reminders: heads-up, with the app's click sound (channels can't change sound later). */
     private const val CH_ALERT = "habit_task_reminders"
 
+    /** Alerts: the phone's alarm sound, repeated until answered; full screen when locked. */
+    private const val CH_ALARM = "alerts"
+
     const val ID_STATUS = 1
     const val ID_MORNING = 2
     const val ID_EVENING = 3
     const val ID_WEEKLY = 4
     const val ID_HABIT_BASE = 1000
     const val ID_TASK_BASE = 2_000_000
+    const val ID_ALERT_BASE = 4_000_000
     private const val REQ_TASK_DONE_BASE = 3_000_000
 
     fun ensureChannels(ctx: Context) {
@@ -61,6 +66,22 @@ object Notifier {
                         .build(),
                 )
                 enableVibration(true)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_ALARM, "Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Alerts you set for a time. They ring until you answer."
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 600, 400, 600)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
         )
     }
@@ -256,9 +277,10 @@ object Notifier {
     fun postTask(ctx: Context, taskId: Long) {
         if (!canPost(ctx)) return
         val store = Store(ctx)
-        store.rolloverTasks(LogicalDay.startOf(store.today(), store.resetHour()))
+        val today = store.today()
+        store.rolloverTasks(LogicalDay.startOf(today, store.resetHour()))
         val t = store.taskReminder(taskId) ?: return
-        if (t.done) return
+        if (t.done || (t.startDay != null && t.startDay > today)) return // done, or its day hasn't come
         ensureChannels(ctx)
         val n = Notification.Builder(ctx, CH_ALERT)
             .setSmallIcon(R.drawable.ic_notif)
@@ -279,6 +301,55 @@ object Notifier {
     }
 
     fun cancel(ctx: Context, id: Int) = nm(ctx).cancel(id)
+
+    // ---------- alerts ----------
+
+    /**
+     * Alert [alertId] is due. Its task or habit is already done (or gone): removed, no sound.
+     * Otherwise it rings with Done (task or habit only), Snooze 10 min and Dismiss; swiping it away
+     * dismisses. Locked phone: [AlertActivity] full screen; phone in use: a heads-up.
+     */
+    fun postAlert(ctx: Context, alertId: Long) {
+        val store = Store(ctx)
+        val today = store.today()
+        store.rolloverTasks(LogicalDay.startOf(today, store.resetHour())) // a daily task starts open
+        val a = store.alert(alertId, today) ?: return
+        if (a.title == null || a.done) {
+            store.deleteAlert(alertId)
+        } else {
+            store.setAlertFired(alertId) // ringing: not scheduled again
+        }
+        MainActivity.notifyFlutter("dataChanged") // it leaves the app's upcoming list
+        if (a.title == null || a.done || !canPost(ctx)) return
+        ensureChannels(ctx)
+        val req = alertId.toInt()
+        val screen = PendingIntent.getActivity(
+            ctx, req, AlertActivity.intent(ctx, alertId, a.title, a.forItem),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val dismiss = broadcast(ctx, ActionReceiver.ACTION_ALERT_DISMISS, req, alertId)
+        val b = Notification.Builder(ctx, CH_ALARM)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentTitle(a.title)
+            .setContentText(
+                when {
+                    a.taskId != null -> "Task alert"
+                    a.habitId != null -> "Habit alert"
+                    else -> "Alert"
+                }
+            )
+            .setContentIntent(screen)
+            .setFullScreenIntent(screen, true)
+            .setDeleteIntent(dismiss)
+        if (a.forItem) b.addAction(action(ctx, "Done", broadcast(ctx, ActionReceiver.ACTION_ALERT_DONE, req, alertId)))
+        b.addAction(action(ctx, "Snooze 10 min", broadcast(ctx, ActionReceiver.ACTION_ALERT_SNOOZE, req, alertId)))
+        b.addAction(action(ctx, "Dismiss", dismiss))
+        val n = b.build()
+        n.flags = n.flags or Notification.FLAG_INSISTENT // sound repeats until answered
+        nm(ctx).notify(ID_ALERT_BASE + req, n)
+    }
 
     // ---------- F12 weekly summary ----------
 

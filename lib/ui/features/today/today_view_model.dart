@@ -38,7 +38,11 @@ class TodayViewModel extends ChangeNotifier {
   ReelDay reelDay = const ReelDay.empty('');
   int screenSeconds = 0;
   List<Task> top = const [];
+  /// Habits due today (resting ones are left out, so they never lower the score).
   List<HabitStatus> habitList = const [];
+
+  /// All habits, resting ones included (0 = none made yet).
+  int habitCount = 0;
   int topDone = 0;
   int topTotal = 0;
   bool loaded = false;
@@ -103,7 +107,8 @@ class TodayViewModel extends ChangeNotifier {
       topDone = done.length;
     }
     reelDay = r;
-    habitList = h;
+    habitList = h.where((x) => x.dueToday).toList();
+    habitCount = h.length;
     _loadedDay = today;
     loaded = true;
     _notify();

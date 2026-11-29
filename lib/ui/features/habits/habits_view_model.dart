@@ -26,7 +26,9 @@ class HabitsViewModel extends ChangeNotifier {
   bool _disposed = false;
   int _generation = 0;
 
-  int get doneToday => habits.where((h) => h.doneToday).length;
+  /// Habits due today; resting ones stay in the list but out of the tally.
+  int get dueToday => habits.where((h) => h.dueToday).length;
+  int get doneToday => habits.where((h) => h.dueToday && h.doneToday).length;
 
   /// Day keys for the 7-dot row, oldest first.
   List<String> get week => LogicalDay.lastDays(app.today, 7);

@@ -44,6 +44,9 @@ class EwDatabase private constructor(context: Context) :
                 2 -> createV2TaskLog(db)
                 3 -> createV3Counts(db)
                 4 -> createV4TaskInterval(db)
+                5 -> createV5TaskStartDay(db)
+                6 -> createV6HabitDays(db)
+                7 -> createV7Alerts(db)
             }
         }
     }
@@ -190,6 +193,39 @@ class EwDatabase private constructor(context: Context) :
         addColumn(db, "tasks", "remind_until", "TEXT")
     }
 
+    /**
+     * v5: "Schedule for later". Logical day key ("yyyy-MM-dd") the task first shows on;
+     * NULL = shows now (every task made before v5).
+     */
+    private fun createV5TaskStartDay(db: SQLiteDatabase) {
+        addColumn(db, "tasks", "start_day", "TEXT")
+    }
+
+    /**
+     * v6: habit days. Bit per weekday, Sunday = 1 ... Saturday = 64 ([LogicalDay.weekBit]);
+     * 127 = every day (every habit made before v6). A habit is hidden on its other days.
+     */
+    private fun createV6HabitDays(db: SQLiteDatabase) {
+        addColumn(db, "habits", "days", "INTEGER NOT NULL DEFAULT 127")
+    }
+
+    /**
+     * v7: Alerts. Rings once at [ring_at] (epoch ms) for a task ([task_id]), a habit ([habit_id])
+     * or free [text]. fired = 1 while it rings; Done / Dismiss delete it, Snooze moves it.
+     * Not in REQUIRED_TABLES, so backups from before v7 still restore (the upgrade adds it).
+     */
+    private fun createV7Alerts(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ring_at INTEGER NOT NULL,
+                task_id INTEGER,
+                habit_id INTEGER,
+                text TEXT,
+                fired INTEGER NOT NULL DEFAULT 0)"""
+        )
+    }
+
     private fun addColumn(db: SQLiteDatabase, table: String, column: String, type: String) {
         val exists = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
             var found = false
@@ -207,7 +243,7 @@ class EwDatabase private constructor(context: Context) :
 
     companion object {
         const val NAME = "focuspal.db"
-        const val VERSION = 4
+        const val VERSION = 7
 
         @Volatile
         private var instance: EwDatabase? = null

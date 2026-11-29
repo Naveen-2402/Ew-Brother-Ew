@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
+import com.ewbrother.app.MainActivity
+import com.ewbrother.app.service.EwAccessibilityService
 import org.json.JSONArray
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -43,24 +45,25 @@ class Store(context: Context) {
     }
 
     /**
-     * A new "day starts at" hour is stored as pending and only takes effect once the current
-     * logical day (under the old hour) has ended, so changing it can never start a new day early.
-     * Same rule as AppController._applyPendingResetHour in Dart. Returns true when applied now.
+     * A new "day starts at" hour is stored as pending and applied at the first moment it doesn't
+     * change which day it is (same day key under both hours). So it can never reset today early
+     * or bring yesterday back; at most today ends at the new hour. Same rule as
+     * AppController._applyPendingResetHour in Dart. Returns true when applied now.
      */
-    fun applyPendingResetHour(now: Long = System.currentTimeMillis(), force: Boolean = false): Boolean {
-        val next = get(Keys.DAY_RESET_NEXT).toIntOrNull() ?: return false
-        val after = get(Keys.DAY_RESET_NEXT_AFTER)
-        // [force]: the counter's day has ended on the uptime clock (the clock can't be trusted).
-        if (!force && LogicalDay.keyFor(now, resetHour()) <= after) return false
+    fun applyPendingResetHour(now: Long = System.currentTimeMillis()): Boolean {
+        val next = get(Keys.DAY_RESET_NEXT).toIntOrNull()?.coerceIn(0, 23) ?: return false
+        if (LogicalDay.keyFor(now, resetHour()) != LogicalDay.keyFor(now, next)) return false
         db.beginTransaction()
         try {
-            set(Keys.DAY_RESET_HOUR, next.coerceIn(0, 23).toString())
+            set(Keys.DAY_RESET_HOUR, next.toString())
             set(Keys.DAY_RESET_NEXT, "")
-            set(Keys.DAY_RESET_NEXT_AFTER, "")
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+        // Wherever it was applied (widget, notification, counter): the app and the counter follow.
+        MainActivity.notifyFlutter("settingsChanged")
+        EwAccessibilityService.reloadFromAnyThread()
         return true
     }
 
@@ -141,13 +144,13 @@ class Store(context: Context) {
         )
     }
 
-    /** Undone tasks, starred (top 3) first, then in list order. */
+    /** Undone tasks whose day has come (not scheduled for later), starred (top 3) first, then in list order. */
     fun openTasks(limit: Int): List<TaskItem> {
         val out = ArrayList<TaskItem>()
         db.rawQuery(
-            "SELECT id, title FROM tasks WHERE is_done = 0 " +
+            "SELECT id, title FROM tasks WHERE is_done = 0 AND $STARTED " +
                 "ORDER BY is_top3 DESC, position ASC, id ASC LIMIT ?",
-            arrayOf(limit.toString()),
+            arrayOf(today(), limit.toString()),
         ).use { c ->
             while (c.moveToNext()) out.add(TaskItem(c.getLong(0), c.getString(1)))
         }
@@ -161,13 +164,14 @@ class Store(context: Context) {
     /**
      * For the home screen widget: open tasks in the same order as [openTasks], then tasks finished
      * since [dayStart] (shown crossed out, so a tick on the widget visibly lands).
+     * Tasks scheduled after [today] are left out.
      */
-    fun widgetTasks(limit: Int, dayStart: Long): List<WidgetTask> {
+    fun widgetTasks(limit: Int, today: String, dayStart: Long): List<WidgetTask> {
         val out = ArrayList<WidgetTask>()
         db.rawQuery(
-            "SELECT id, title, is_top3, is_done FROM tasks WHERE is_done = 0 OR done_at >= ? " +
+            "SELECT id, title, is_top3, is_done FROM tasks WHERE (is_done = 0 OR done_at >= ?) AND $STARTED " +
                 "ORDER BY is_done ASC, done_at DESC, is_top3 DESC, position ASC, id ASC LIMIT ?",
-            arrayOf(dayStart.toString(), limit.toString()),
+            arrayOf(dayStart.toString(), today, limit.toString()),
         ).use { c ->
             while (c.moveToNext()) {
                 out.add(WidgetTask(c.getLong(0), c.getString(1), c.getInt(2) == 1, c.getInt(3) == 1))
@@ -176,8 +180,8 @@ class Store(context: Context) {
         return out
     }
 
-    fun tasksLeft(): Int =
-        db.rawQuery("SELECT COUNT(*) FROM tasks WHERE is_done = 0", null)
+    fun tasksLeft(today: String): Int =
+        db.rawQuery("SELECT COUNT(*) FROM tasks WHERE is_done = 0 AND $STARTED", arrayOf(today))
             .use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
 
     fun setTaskDone(id: Long, now: Long) {
@@ -221,13 +225,15 @@ class Store(context: Context) {
         val multi: Boolean get() = target > 1
     }
 
+    /** Habits due on [day]: a habit is left out on the weekdays it isn't set for. */
     fun habitsToday(day: String): List<HabitItem> {
         val out = ArrayList<HabitItem>()
         db.rawQuery(
             "SELECT h.id, h.name, COALESCE(l.done, 0), h.reminder_time, h.target, COALESCE(l.count, 0), " +
                 "h.remind_every, h.remind_until FROM habits h " +
                 "LEFT JOIN habit_logs l ON l.habit_id = h.id AND l.date = ? " +
-                "WHERE h.is_active = 1 ORDER BY h.position ASC, h.id ASC",
+                "WHERE h.is_active = 1 AND (h.days & ${LogicalDay.weekBit(day)}) != 0 " +
+                "ORDER BY h.position ASC, h.id ASC",
             arrayOf(day),
         ).use { c ->
             while (c.moveToNext()) {
@@ -287,7 +293,10 @@ class Store(context: Context) {
 
     // ---------- task reminders ----------
 
-    /** [every] > 0 with [until] ("HH:mm"): repeat-daily task reminded every [every] minutes until then. */
+    /**
+     * [every] > 0 with [until] ("HH:mm"): reminded every [every] minutes until then.
+     * [startDay]: scheduled for later, no reminder before that day (null = already showing).
+     */
     data class TaskReminder(
         val id: Long,
         val title: String,
@@ -296,18 +305,19 @@ class Store(context: Context) {
         val done: Boolean,
         val every: Int = 0,
         val until: String? = null,
+        val startDay: String? = null,
     )
 
     private fun taskReminderAt(c: android.database.Cursor) = TaskReminder(
         c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4) == 1,
-        c.getInt(5), if (c.isNull(6)) null else c.getString(6),
+        c.getInt(5), if (c.isNull(6)) null else c.getString(6), if (c.isNull(7)) null else c.getString(7),
     )
 
     /** Every task with a reminder: open ones, plus done repeat-daily ones (they come back tomorrow). */
     fun taskReminders(): List<TaskReminder> {
         val out = ArrayList<TaskReminder>()
         db.rawQuery(
-            "SELECT id, title, remind_at, repeat_daily, is_done, remind_every, remind_until FROM tasks " +
+            "SELECT id, title, remind_at, repeat_daily, is_done, remind_every, remind_until, start_day FROM tasks " +
                 "WHERE remind_at IS NOT NULL AND (is_done = 0 OR repeat_daily = 1)",
             null,
         ).use { c ->
@@ -320,7 +330,7 @@ class Store(context: Context) {
 
     fun taskReminder(id: Long): TaskReminder? =
         db.rawQuery(
-            "SELECT id, title, remind_at, repeat_daily, is_done, remind_every, remind_until FROM tasks " +
+            "SELECT id, title, remind_at, repeat_daily, is_done, remind_every, remind_until, start_day FROM tasks " +
                 "WHERE id = ? AND remind_at IS NOT NULL",
             arrayOf(id.toString()),
         ).use { c ->
@@ -332,6 +342,59 @@ class Store(context: Context) {
             "SELECT COUNT(*) FROM habit_logs WHERE done = 1 AND date >= ? AND date <= ?",
             arrayOf(fromDay, toDay),
         ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+
+    // ---------- alerts ----------
+
+    /**
+     * [title]: the task's title, the habit's name or the alert's text; null when its task or
+     * habit no longer exists. [done]: that task is done, or that habit is fully done on the day
+     * asked for (always false for a text alert).
+     */
+    data class AlertItem(val id: Long, val taskId: Long?, val habitId: Long?, val title: String?, val done: Boolean) {
+        val forItem: Boolean get() = taskId != null || habitId != null
+    }
+
+    fun alert(id: Long, today: String): AlertItem? =
+        db.rawQuery(
+            "SELECT a.task_id, a.habit_id, COALESCE(t.title, h.name, a.text), " +
+                "CASE WHEN a.task_id IS NOT NULL THEN COALESCE(t.is_done, 0) " +
+                "WHEN a.habit_id IS NOT NULL THEN COALESCE(l.done, 0) ELSE 0 END " +
+                "FROM alerts a LEFT JOIN tasks t ON t.id = a.task_id LEFT JOIN habits h ON h.id = a.habit_id " +
+                "LEFT JOIN habit_logs l ON l.habit_id = a.habit_id AND l.date = ? WHERE a.id = ?",
+            arrayOf(today, id.toString()),
+        ).use { c ->
+            if (!c.moveToFirst()) {
+                null
+            } else {
+                AlertItem(
+                    id = id,
+                    taskId = if (c.isNull(0)) null else c.getLong(0),
+                    habitId = if (c.isNull(1)) null else c.getLong(1),
+                    title = if (c.isNull(2)) null else c.getString(2),
+                    done = c.getInt(3) == 1,
+                )
+            }
+        }
+
+    /** Alerts waiting to ring: id to ring time. */
+    fun pendingAlerts(): List<Pair<Long, Long>> {
+        val out = ArrayList<Pair<Long, Long>>()
+        db.rawQuery("SELECT id, ring_at FROM alerts WHERE fired = 0", null).use { c ->
+            while (c.moveToNext()) out.add(c.getLong(0) to c.getLong(1))
+        }
+        return out
+    }
+
+    fun setAlertFired(id: Long) = db.execSQL("UPDATE alerts SET fired = 1 WHERE id = ?", arrayOf<Any>(id))
+
+    fun snoozeAlert(id: Long, at: Long) =
+        db.execSQL("UPDATE alerts SET ring_at = ?, fired = 0 WHERE id = ?", arrayOf<Any>(at, id))
+
+    fun deleteAlert(id: Long) = db.execSQL("DELETE FROM alerts WHERE id = ?", arrayOf<Any>(id))
+
+    /** Rang before [before] and never answered (e.g. the phone restarted while it rang). */
+    fun deleteStaleAlerts(before: Long) =
+        db.execSQL("DELETE FROM alerts WHERE fired = 1 AND ring_at < ?", arrayOf<Any>(before))
 
     // ---------- focus ----------
 
@@ -351,6 +414,9 @@ class Store(context: Context) {
         db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { c -> c.moveToFirst() && c.getInt(0) == 0 }
 
     companion object {
+        /** SQL: the task's day has come (one "?" = today's day key). Same rule as TasksRepository. */
+        private const val STARTED = "(start_day IS NULL OR start_day <= ?)"
+
         /** Single background thread for writes from the accessibility service. */
         private val io: ExecutorService = Executors.newSingleThreadExecutor()
 

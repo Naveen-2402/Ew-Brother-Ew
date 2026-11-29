@@ -23,6 +23,9 @@ class LogicalDay {
     return DateTime(d.year, d.month, d.day, resetHour);
   }
 
+  /// Weekday bit of [key] for habits.days: Sunday = 1, Monday = 2 ... Saturday = 64.
+  static int weekBit(String key) => 1 << (parse(key).weekday % 7);
+
   static String minusDays(String key, int days) {
     final d = parse(key);
     return format(DateTime(d.year, d.month, d.day - days, 12));

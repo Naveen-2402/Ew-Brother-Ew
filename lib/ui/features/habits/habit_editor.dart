@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -10,8 +12,8 @@ import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/every_picker.dart';
 
-/// Create or edit a habit: name, icon, times per day, reminders (off, once, or repeating
-/// every N minutes within a time range).
+/// Create or edit a habit: name, icon, days of the week, times per day, reminders (off, once,
+/// or repeating every N minutes within a time range).
 Future<void> showHabitEditor(BuildContext context, {Habit? habit}) {
   final repo = context.read<HabitsRepository>();
   final app = context.read<AppController>();
@@ -36,9 +38,12 @@ class _HabitForm extends StatefulWidget {
   State<_HabitForm> createState() => _HabitFormState();
 }
 
-class _HabitFormState extends State<_HabitForm> {
+class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMixin {
   late final _name = TextEditingController(text: widget.habit?.name ?? '');
   late String _icon = widget.habit?.icon ?? 'spark';
+  late int _days = widget.habit?.days ?? Habit.everyDay;
+  bool _daysError = false; // saved with no day picked: chips outlined red
+  late final _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
   late int _target = widget.habit?.target ?? 1;
   late _RemindMode _mode = switch (widget.habit) {
     null => _RemindMode.off,
@@ -55,6 +60,7 @@ class _HabitFormState extends State<_HabitForm> {
   @override
   void dispose() {
     _name.dispose();
+    _shake.dispose();
     super.dispose();
   }
 
@@ -78,14 +84,20 @@ class _HabitFormState extends State<_HabitForm> {
   }
 
   HabitPlan get _plan => switch (_mode) {
-        _RemindMode.off => HabitPlan(target: _target),
-        _RemindMode.once => HabitPlan(target: _target, reminder: _at),
-        _RemindMode.range => HabitPlan(target: _target, reminder: _from, every: _every, until: _until),
+        _RemindMode.off => HabitPlan(target: _target, days: _days),
+        _RemindMode.once => HabitPlan(target: _target, reminder: _at, days: _days),
+        _RemindMode.range =>
+          HabitPlan(target: _target, reminder: _from, every: _every, until: _until, days: _days),
       };
 
   Future<void> _save() async {
     final name = _name.text.trim();
     if (name.isEmpty) return;
+    if (_days == 0) {
+      setState(() => _daysError = true);
+      _shake.forward(from: 0);
+      return;
+    }
     if (_mode == _RemindMode.range && !_rangeValid) {
       showSnack(context, 'The reminder range has to end after it starts.');
       return;
@@ -144,6 +156,42 @@ class _HabitFormState extends State<_HabitForm> {
                     ),
                   ),
               ],
+            ),
+            const SizedBox(height: 20),
+            // ---- days of the week, Sunday first
+            Text('Days', style: context.type.titleMedium),
+            const SizedBox(height: 8),
+            AnimatedBuilder(
+              animation: _shake,
+              builder: (_, child) => Transform.translate(
+                offset: Offset(math.sin(_shake.value * math.pi * 6) * 10 * (1 - _shake.value), 0),
+                child: child,
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  for (var i = 0; i < 7; i++)
+                    _DayChip(
+                      letter: 'SMTWTFS'[i],
+                      name: weekdayLong[(i + 6) % 7],
+                      on: (_days & (1 << i)) != 0,
+                      error: _daysError,
+                      onTap: () => setState(() {
+                        _days ^= 1 << i;
+                        _daysError = false;
+                      }),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _days == 0
+                  ? 'Pick at least one day'
+                  : _days == Habit.everyDay
+                      ? 'Every day.'
+                      : '${formatWeekdays(_days)}. Other days it rests: hidden, no reminders, streak kept.',
+              style: context.type.bodySmall?.copyWith(color: _daysError ? c.bad : null),
             ),
             const SizedBox(height: 20),
             // ---- times per day
@@ -282,6 +330,50 @@ class _HabitFormState extends State<_HabitForm> {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One weekday: a round letter, filled when picked, outlined red after saving with none.
+class _DayChip extends StatelessWidget {
+  const _DayChip({
+    required this.letter,
+    required this.name,
+    required this.on,
+    required this.error,
+    required this.onTap,
+  });
+
+  final String letter;
+  final String name;
+  final bool on;
+  final bool error;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ew;
+    return Semantics(
+      button: true,
+      selected: on,
+      label: name,
+      excludeSemantics: true,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 24,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          width: 40,
+          height: 40,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: on ? c.good : c.surfaceHigh,
+            shape: BoxShape.circle,
+            border: Border.all(color: error ? c.bad : Colors.transparent, width: 1.5),
+          ),
+          child: Text(letter, style: ewText(14, 700, color: on ? c.onAccent : c.text)),
         ),
       ),
     );

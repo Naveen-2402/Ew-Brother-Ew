@@ -98,21 +98,48 @@ class TasksRepository {
         [dayStart.millisecondsSinceEpoch],
       );
 
-  /// Open tasks in list order, plus tasks finished since [dayStart].
-  Future<({List<Task> open, List<Task> doneToday})> list(DateTime dayStart) async {
-    final open = await _db.db.query('tasks', where: 'is_done = 0', orderBy: 'position ASC, id ASC');
+  /// SQL: the task's day has come (one "?" = today's day key). Same rule as Kotlin Store.STARTED.
+  static const _started = '(start_day IS NULL OR start_day <= ?)';
+
+  /// Open tasks in list order, tasks finished since [dayStart], and open tasks scheduled for a
+  /// later day (soonest first). A scheduled task joins [open] by itself once its day comes.
+  Future<({List<Task> open, List<Task> doneToday, List<Task> scheduled})> list(DateTime dayStart) async {
+    final today = LogicalDay.format(dayStart); // dayStart is today's date at the reset hour
+    final open = await _db.db.query(
+      'tasks',
+      where: 'is_done = 0 AND $_started',
+      whereArgs: [today],
+      orderBy: 'position ASC, id ASC',
+    );
     final done = await _db.db.query(
       'tasks',
       where: 'is_done = 1 AND done_at >= ?',
       whereArgs: [dayStart.millisecondsSinceEpoch],
       orderBy: 'done_at DESC',
     );
-    return (open: open.map(Task.fromRow).toList(), doneToday: done.map(Task.fromRow).toList());
+    final later = await _db.db.query(
+      'tasks',
+      where: 'is_done = 0 AND start_day > ?',
+      whereArgs: [today],
+      orderBy: 'start_day ASC, position ASC, id ASC',
+    );
+    return (
+      open: open.map(Task.fromRow).toList(),
+      doneToday: done.map(Task.fromRow).toList(),
+      scheduled: later.map(Task.fromRow).toList(),
+    );
   }
 
   /// Returns false if a star was requested but 3 tasks are already starred
-  /// (the task is still added, unstarred).
-  Future<bool> add(String title, {bool repeatDaily = false, bool top = false, DateTime? remindAt, TaskRepeat? repeat}) async {
+  /// (the task is still added, unstarred). [startDay]: "Schedule for later" day key, or null.
+  Future<bool> add(
+    String title, {
+    bool repeatDaily = false,
+    bool top = false,
+    DateTime? remindAt,
+    TaskRepeat? repeat,
+    String? startDay,
+  }) async {
     final t = title.trim();
     if (t.isEmpty) return true;
     final r = await _db.db.rawQuery('SELECT COALESCE(MAX(position), 0) + 1 AS p FROM tasks');
@@ -129,16 +156,19 @@ class TasksRepository {
       'position': r.first['p'] as int,
       'remind_at': remindAt?.millisecondsSinceEpoch,
       ...TaskRepeat.row(remindAt != null ? repeat : null),
+      'start_day': startDay,
     });
     await _changed();
     return makeTop == top;
   }
 
   /// Starred tasks for today: open ones plus ones finished today, so the cap is 3 per day.
+  /// Scheduled tasks can't be starred (the form turns the star off), so they never count.
   Future<int> _topCount() async {
+    final start = _dayStart();
     final r = await _db.db.rawQuery(
-      'SELECT COUNT(*) AS c FROM tasks WHERE is_top3 = 1 AND (is_done = 0 OR done_at >= ?)',
-      [_dayStart().millisecondsSinceEpoch],
+      'SELECT COUNT(*) AS c FROM tasks WHERE is_top3 = 1 AND (is_done = 0 OR done_at >= ?) AND $_started',
+      [start.millisecondsSinceEpoch, LogicalDay.format(start)],
     );
     return r.first['c'] as int;
   }
@@ -175,7 +205,14 @@ class TasksRepository {
 
   /// Edit sheet: only the fields the sheet shows. Done state, order and star are left alone,
   /// so a tick made meanwhile (e.g. from a notification) is never undone by saving.
-  Future<void> edit(int id, {required String title, required bool repeatDaily, DateTime? remindAt, TaskRepeat? repeat}) async {
+  Future<void> edit(
+    int id, {
+    required String title,
+    required bool repeatDaily,
+    DateTime? remindAt,
+    TaskRepeat? repeat,
+    String? startDay,
+  }) async {
     final t = title.trim();
     if (t.isEmpty) return;
     await _db.db.update(
@@ -185,6 +222,7 @@ class TasksRepository {
         'repeat_daily': repeatDaily ? 1 : 0,
         'remind_at': remindAt?.millisecondsSinceEpoch,
         ...TaskRepeat.row(remindAt != null ? repeat : null),
+        'start_day': startDay,
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -229,17 +267,21 @@ class TaskRepeat {
 /// How often a habit is done and reminded. [reminder] is the single reminder time, or the
 /// start of the range when [every] > 0 (minutes) and [until] is set.
 class HabitPlan {
-  const HabitPlan({this.target = 1, this.reminder, this.every = 0, this.until});
+  const HabitPlan({this.target = 1, this.reminder, this.every = 0, this.until, this.days = Habit.everyDay});
 
   final int target;
   final String? reminder;
   final int every;
   final String? until;
 
+  /// Weekday bits ([Habit.days]); the editor never saves 0.
+  final int days;
+
   bool get interval => reminder != null && every > 0 && until != null;
 
   Map<String, Object?> toRow() => {
         'target': target.clamp(1, 99),
+        'days': (days & Habit.everyDay) == 0 ? Habit.everyDay : days & Habit.everyDay,
         'reminder_time': reminder,
         'remind_every': interval ? every : 0,
         'remind_until': interval ? until : null,
@@ -297,15 +339,19 @@ class HabitsRepository {
       final age = created == null
           ? 30
           : todayDate.difference(DateTime(created.year, created.month, created.day)).inDays + 1;
+      // Of those, the ones it was due (or done anyway), so rest days don't lower the rate.
+      final counted = month.skip(30 - age.clamp(1, 30)).where((d) => h.dueOn(d) || days.contains(d));
       out.add(HabitStatus(
         habit: h,
         doneToday: days.contains(today),
-        streak: _streak(days, today),
+        streak: _streak(days, today, h),
         last7: [for (final d in week) days.contains(d)],
+        dueToday: h.dueOn(today),
+        due7: [for (final d in week) h.dueOn(d)],
         count: counts[h.id] ?? 0,
-        bestStreak: _best(days),
+        bestStreak: _best(days, today, h),
         doneLast30: month.where(days.contains).length,
-        daysLast30: age.clamp(1, 30),
+        daysLast30: counted.length.clamp(1, 30),
         totalDone: totalDone[h.id] ?? 0,
         doneDays: days,
       ));
@@ -313,29 +359,36 @@ class HabitsRepository {
     return out;
   }
 
-  /// Longest run of consecutive done days.
-  static int _best(Set<String> days) {
+  /// Longest run of done days. Rest days in between neither break nor add to a run
+  /// (a habit done on a rest day still counts).
+  static int _best(Set<String> days, String today, Habit h) {
+    if (days.isEmpty) return 0;
+    var day = days.reduce((a, b) => a.compareTo(b) <= 0 ? a : b);
     var best = 0;
-    for (final d in days) {
-      // Only count from the first day of each run.
-      if (days.contains(LogicalDay.minusDays(d, 1))) continue;
-      var n = 1;
-      var next = LogicalDay.minusDays(d, -1);
-      while (days.contains(next)) {
-        n++;
-        next = LogicalDay.minusDays(next, -1);
+    var run = 0;
+    while (day.compareTo(today) <= 0) {
+      if (days.contains(day)) {
+        run++;
+        if (run > best) best = run;
+      } else if (day != today && h.dueOn(day)) {
+        run = 0;
       }
-      if (n > best) best = n;
+      day = LogicalDay.minusDays(day, -1);
     }
     return best;
   }
 
-  /// Consecutive days ending today; if today isn't ticked yet, ending yesterday.
-  static int _streak(Set<String> days, String today) {
-    var day = days.contains(today) ? today : LogicalDay.minusDays(today, 1);
+  /// Done days back from today, skipping rest days; today not ticked yet doesn't break it.
+  /// Stops at the first missed due day (at most the 400 days of logs loaded).
+  static int _streak(Set<String> days, String today, Habit h) {
     var n = 0;
-    while (days.contains(day)) {
-      n++;
+    var day = today;
+    for (var i = 0; i < 400; i++) {
+      if (days.contains(day)) {
+        n++;
+      } else if (day != today && h.dueOn(day)) {
+        break;
+      }
       day = LogicalDay.minusDays(day, 1);
     }
     return n;
@@ -410,6 +463,7 @@ class HabitsRepository {
   Future<void> delete(int id) async {
     await _db.db.transaction((txn) async {
       await txn.delete('habit_logs', where: 'habit_id = ?', whereArgs: [id]);
+      await txn.delete('alerts', where: 'habit_id = ?', whereArgs: [id]);
       await txn.delete('habits', where: 'id = ?', whereArgs: [id]);
     });
     await _changed();
@@ -423,6 +477,62 @@ class HabitsRepository {
       [days.first, days.last],
     );
     return {for (final r in rows) r['date'] as String: r['c'] as int};
+  }
+}
+
+// ============================================================================ alerts
+
+/// Alerts (Settings > Reminders > Alerts). Native rings them (AlarmScheduler, Notifier.postAlert)
+/// and removes them when answered; a task's alert stays through delete and undo, and is
+/// dropped when due if the task is gone.
+class AlertsRepository {
+  AlertsRepository(this._db, this._bridge, this._signal);
+
+  final AppDatabase _db;
+  final NativeBridge _bridge;
+  final DataSignal _signal;
+
+  static const _title = 'COALESCE(t.title, h.name, a.text)';
+
+  /// Waiting to ring, soonest first. Ones whose task or habit is gone are left out.
+  Future<List<Alert>> upcoming() async {
+    final rows = await _db.db.rawQuery(
+      'SELECT a.id, a.ring_at, a.task_id, a.habit_id, $_title AS title FROM alerts a '
+      'LEFT JOIN tasks t ON t.id = a.task_id LEFT JOIN habits h ON h.id = a.habit_id '
+      'WHERE a.fired = 0 AND $_title IS NOT NULL ORDER BY a.ring_at, a.id',
+    );
+    return [
+      for (final r in rows)
+        Alert(
+          id: r['id'] as int,
+          at: DateTime.fromMillisecondsSinceEpoch(r['ring_at'] as int),
+          title: r['title'] as String,
+          taskId: r['task_id'] as int?,
+          habitId: r['habit_id'] as int?,
+        ),
+    ];
+  }
+
+  /// One of [taskId], [habitId] or [text].
+  Future<void> add(DateTime at, {int? taskId, int? habitId, String? text}) async {
+    await _db.db.insert('alerts', {
+      'ring_at': at.millisecondsSinceEpoch,
+      'task_id': taskId,
+      'habit_id': habitId,
+      'text': text?.trim(),
+    });
+    await _changed();
+  }
+
+  Future<void> delete(int id) async {
+    await _db.db.delete('alerts', where: 'id = ?', whereArgs: [id]);
+    await _changed();
+  }
+
+  /// Native reschedules on dataChanged.
+  Future<void> _changed() async {
+    _signal.bump();
+    await _bridge.dataChanged();
   }
 }
 
@@ -525,7 +635,8 @@ class DayRecord {
   final int screenSeconds;
   final int habitsDone;
 
-  /// Habits that existed on that day (still active ones only; deleted habits are gone).
+  /// Habits that existed and were due on that day (still active ones only; deleted habits
+  /// are gone; days use each habit's current weekdays).
   final int habitsTotal;
   final int tasksDone;
 }
@@ -546,8 +657,8 @@ class HistoryRepository {
     final screen = await _usage.totals(days);
     final habitsDone = await _habits.doneCounts(days);
     final tasks = await _tasksDone(days, resetHour);
-    final created = (await _db.db.query('habits', columns: ['created_at'], where: 'is_active = 1'))
-        .map((r) => r['created_at'] as int)
+    final habits = (await _db.db.query('habits', columns: ['created_at', 'days'], where: 'is_active = 1'))
+        .map((r) => (created: r['created_at'] as int, days: (r['days'] as int?) ?? Habit.everyDay))
         .toList();
     return [
       for (final d in days)
@@ -558,7 +669,8 @@ class HistoryRepository {
           habitsDone: habitsDone[d] ?? 0,
           habitsTotal: () {
             final end = LogicalDay.startOf(d, resetHour).add(const Duration(days: 1)).millisecondsSinceEpoch;
-            return created.where((c) => c < end).length;
+            final bit = LogicalDay.weekBit(d);
+            return habits.where((h) => h.created < end && (h.days & bit) != 0).length;
           }(),
           tasksDone: tasks[d] ?? 0,
         ),

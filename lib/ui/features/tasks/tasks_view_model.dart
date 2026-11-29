@@ -21,6 +21,7 @@ class TasksViewModel extends ChangeNotifier {
 
   List<Task> open = const [];
   List<Task> doneToday = const [];
+  List<Task> scheduled = const [];
   bool loaded = false;
   String _day = '';
   bool _disposed = false;
@@ -36,7 +37,7 @@ class TasksViewModel extends ChangeNotifier {
     if (!app.database.isOpen) return;
     final gen = ++_generation;
     _day = app.today;
-    final ({List<Task> open, List<Task> doneToday}) r;
+    final ({List<Task> open, List<Task> doneToday, List<Task> scheduled}) r;
     try {
       await repo.rollover(app.dayStart);
       r = await repo.list(app.dayStart);
@@ -46,13 +47,10 @@ class TasksViewModel extends ChangeNotifier {
     if (gen != _generation || _disposed) return; // a newer load is on its way
     open = r.open;
     doneToday = r.doneToday;
+    scheduled = r.scheduled;
     loaded = true;
     _notify();
   }
-
-  /// false when a star was asked for but 3 are already starred.
-  Future<bool> add(String title, {bool repeat = false, bool top = false, DateTime? remindAt}) =>
-      repo.add(title, repeatDaily: repeat, top: top, remindAt: remindAt);
 
   Future<void> complete(Task t) async {
     tickHaptic();

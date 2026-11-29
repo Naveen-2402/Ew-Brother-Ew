@@ -10,6 +10,7 @@ class PermissionState {
     required this.usage,
     required this.notifications,
     required this.battery,
+    this.fullScreen = true,
   });
 
   const PermissionState.unknown()
@@ -17,13 +18,17 @@ class PermissionState {
         serviceRunning = false,
         usage = false,
         notifications = false,
-        battery = false;
+        battery = false,
+        fullScreen = true;
 
   final bool accessibility;
   final bool serviceRunning;
   final bool usage;
   final bool notifications;
   final bool battery;
+
+  /// Alerts may show full screen over the lock screen (only asked for on Android 14+).
+  final bool fullScreen;
 
   bool get counting => accessibility && serviceRunning;
   bool get allCore => counting && usage && notifications;
@@ -59,6 +64,7 @@ class NativeBridge {
         usage: m['usage'] ?? false,
         notifications: m['notifications'] ?? false,
         battery: m['battery'] ?? false,
+        fullScreen: m['fullScreen'] ?? true,
       );
     } on PlatformException {
       return const PermissionState.unknown();
@@ -69,6 +75,7 @@ class NativeBridge {
   Future<void> openUsageAccess() => _call('openUsageAccess');
   Future<void> requestNotifications() => _call('requestNotifications');
   Future<void> openNotificationSettings() => _call('openNotificationSettings');
+  Future<void> openFullScreen() => _call('openFullScreen');
 
   /// Phone maker group: "xiaomi", "samsung", "oppo" (also Realme/OnePlus), "vivo",
   /// "huawei" (also Honor) or "other" (stock Android: Pixel, Motorola, Nokia, ...).

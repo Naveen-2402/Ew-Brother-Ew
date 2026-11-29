@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Full-screen alert (notify/AlertActivity.kt): what it's for, then Done (task or habit only),
+     Snooze 10 min and Dismiss. App colours, like the widget. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/brinjal"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="32dp">
+
+    <ImageView
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_notif"
+        android:tint="@color/haldi" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:text="Alert"
+        android:textColor="@color/muted"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/alert_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center"
+        android:maxLines="4"
+        android:ellipsize="end"
+        android:textColor="@color/chalk"
+        android:textSize="30sp"
+        android:textStyle="bold" />
+
+    <Button
+        android:id="@+id/alert_done"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="48dp"
+        android:backgroundTint="@color/pista"
+        android:text="Done"
+        android:textAllCaps="false"
+        android:textColor="@color/brinjal"
+        android:textSize="17sp" />
+
+    <Button
+        android:id="@+id/alert_snooze"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="12dp"
+        android:backgroundTint="@color/surface_high"
+        android:text="Snooze 10 min"
+        android:textAllCaps="false"
+        android:textColor="@color/chalk"
+        android:textSize="17sp" />
+
+    <Button
+        android:id="@+id/alert_dismiss"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_marginTop="12dp"
+        android:backgroundTint="@color/surface_high"
+        android:text="Dismiss"
+        android:textAllCaps="false"
+        android:textColor="@color/chalk"
+        android:textSize="17sp" />
+</LinearLayout>

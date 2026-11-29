@@ -77,8 +77,40 @@ class ActionReceiver : BroadcastReceiver() {
                     AlarmScheduler.KIND_WEEKLY -> Notifier.postWeekly(ctx)
                     AlarmScheduler.KIND_HABIT -> Notifier.postHabit(ctx, id)
                     AlarmScheduler.KIND_TASK -> Notifier.postTask(ctx, id)
+                    AlarmScheduler.KIND_DAY -> afterDataChange(ctx) // widget shows the new day
+                    AlarmScheduler.KIND_ALERT -> Notifier.postAlert(ctx, id)
                 }
                 AlarmScheduler.scheduleAll(ctx)
+            }
+            // Alert buttons (notification and full screen). Each one stops the ringing.
+            ACTION_ALERT_DONE -> { // ticks its task, or its habit fully, like the reminders' Done
+                val today = store.today()
+                val a = store.alert(id, today)
+                when {
+                    a?.taskId != null -> {
+                        store.setTaskDone(a.taskId, System.currentTimeMillis())
+                        Notifier.cancel(ctx, Notifier.ID_TASK_BASE + a.taskId.toInt())
+                    }
+                    a?.habitId != null -> {
+                        store.setHabitDone(a.habitId, today, true)
+                        Notifier.cancel(ctx, Notifier.ID_HABIT_BASE + a.habitId.toInt())
+                    }
+                }
+                store.deleteAlert(id)
+                Notifier.cancel(ctx, Notifier.ID_ALERT_BASE + id.toInt())
+                afterDataChange(ctx)
+                AlarmScheduler.scheduleAll(ctx) // a done task or habit gets no more reminders
+            }
+            ACTION_ALERT_SNOOZE -> {
+                store.snoozeAlert(id, System.currentTimeMillis() + SNOOZE_MS)
+                Notifier.cancel(ctx, Notifier.ID_ALERT_BASE + id.toInt())
+                AlarmScheduler.scheduleAll(ctx)
+                MainActivity.notifyFlutter("dataChanged")
+            }
+            ACTION_ALERT_DISMISS -> {
+                store.deleteAlert(id)
+                Notifier.cancel(ctx, Notifier.ID_ALERT_BASE + id.toInt())
+                MainActivity.notifyFlutter("dataChanged")
             }
         }
     }
@@ -95,6 +127,10 @@ class ActionReceiver : BroadcastReceiver() {
         const val ACTION_HABIT_MINUS = "com.ewbrother.app.HABIT_MINUS"
         const val ACTION_TOGGLE_MONITOR = "com.ewbrother.app.TOGGLE_MONITOR"
         const val ACTION_ALARM = "com.ewbrother.app.ALARM"
+        const val ACTION_ALERT_DONE = "com.ewbrother.app.ALERT_DONE"
+        const val ACTION_ALERT_SNOOZE = "com.ewbrother.app.ALERT_SNOOZE"
+        const val ACTION_ALERT_DISMISS = "com.ewbrother.app.ALERT_DISMISS"
+        private const val SNOOZE_MS = 10 * 60 * 1000L
         const val EXTRA_ID = "id"
         const val EXTRA_SOURCE = "source"
         const val EXTRA_KIND = "kind"

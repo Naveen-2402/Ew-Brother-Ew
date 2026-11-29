@@ -82,8 +82,13 @@ class TodayScreen extends StatelessWidget {
                 child: const Text('All habits'),
               ),
             ),
-            if (vm.loaded && vm.habitList.isEmpty)
+            if (vm.loaded && vm.habitCount == 0)
               EmptyState(line: 'No habits yet.', action: 'Add a habit', onPressed: () => showHabitEditor(context))
+            else if (vm.loaded && vm.habitList.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                child: Text('Rest day: no habits due today.', style: context.type.bodyMedium),
+              )
             else
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),

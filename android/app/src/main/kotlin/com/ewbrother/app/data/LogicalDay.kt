@@ -30,6 +30,15 @@ object LogicalDay {
         return cal.timeInMillis
     }
 
+    /** Weekday bit of [key] for habits.days: Sunday = 1, Monday = 2 ... Saturday = 64. */
+    fun weekBit(key: String): Int {
+        val parts = key.split("-")
+        val cal = Calendar.getInstance()
+        cal.clear()
+        cal.set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt(), 12, 0, 0)
+        return 1 shl (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY)
+    }
+
     /** Day key [days] before [key]. */
     fun minusDays(key: String, days: Int): String {
         val parts = key.split("-")
