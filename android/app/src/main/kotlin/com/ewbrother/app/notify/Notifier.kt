@@ -26,8 +26,16 @@ object Notifier {
     private const val CH_STATUS = "status"
     private const val CH_REMIND = "reminders"
 
-    /** Habit and task reminders: heads-up, with the app's click sound (channels can't change sound later). */
-    private const val CH_ALERT = "habit_task_reminders"
+    /**
+     * Habit and task reminders: heads-up, with the app's click sound (channels can't change sound later).
+     * v2: the old channel saved its sound as a numeric resource id, which pointed at alert_sound
+     * once that file was added to res/raw. Sounds are now referenced by name ([rawSound]).
+     */
+    private const val CH_ALERT = "habit_task_reminders_v2"
+    private val OLD_ALERT_CHANNELS = listOf("habit_task_reminders")
+
+    /** By name, not R.raw id: ids shift when res/raw changes, and a channel keeps its URI forever. */
+    private fun rawSound(ctx: Context, name: String) = Uri.parse("android.resource://${ctx.packageName}/raw/$name")
 
     /**
      * Alerts: the app's alert sound (res/raw/alert_sound.mp3) at alarm volume, repeated until
@@ -59,11 +67,12 @@ object Notifier {
                 description = "Morning top 3, evening habits, weekly summary"
             }
         )
+        OLD_ALERT_CHANNELS.forEach { nm.deleteNotificationChannel(it) }
         nm.createNotificationChannel(
             NotificationChannel(CH_ALERT, "Habit and task reminders", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "The reminders you set on a habit or a task"
                 setSound(
-                    Uri.parse("android.resource://${ctx.packageName}/${R.raw.reminder_click}"),
+                    rawSound(ctx, "reminder_click"),
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -77,7 +86,7 @@ object Notifier {
             NotificationChannel(CH_ALARM, "Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Alerts you set for a time. They ring until you answer."
                 setSound(
-                    Uri.parse("android.resource://${ctx.packageName}/${R.raw.alert_sound}"),
+                    rawSound(ctx, "alert_sound"),
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)

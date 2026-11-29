@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification sounds are referenced by name (Notifier.rawSound), so tell the resource shrinker to keep them. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/reminder_click,@raw/alert_sound" />
