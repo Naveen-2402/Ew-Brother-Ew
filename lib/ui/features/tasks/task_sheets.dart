@@ -123,7 +123,11 @@ class _TaskFormState extends State<_TaskForm> {
   late bool _repeat = widget.initial?.repeatDaily ?? false;
   // "Schedule for later": off by default. On: shows from [_day] (always after today).
   late bool _later = widget.initial?.scheduledAfter(_today) ?? false;
-  late DateTime _day = _later ? LogicalDay.parse(widget.initial!.startDay!) : _tomorrow;
+  // Decided from the task itself, not from _later: this late field is first read when the
+  // switch is turned on, and _later is already true then (a new task has no startDay).
+  late DateTime _day = (widget.initial?.scheduledAfter(_today) ?? false)
+      ? LogicalDay.parse(widget.initial!.startDay!)
+      : _tomorrow;
   late bool _top = !_later && (widget.initial?.isTop3 ?? false);
   // Once: [_remindAt]. Repeat: every [_every] minutes from [_from] to [_until], daily until done.
   late _RemindMode _mode = switch (widget.initial) {

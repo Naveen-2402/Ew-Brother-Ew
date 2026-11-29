@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pulse ring around the bell (AlertActivity animates its size and fade). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <stroke
+        android:width="2dp"
+        android:color="@color/haldi" />
+</shape>

@@ -15,6 +15,7 @@ import '../habits/habit_editor.dart';
 import '../settings/permissions_screen.dart';
 import '../settings/settings_screen.dart';
 import '../tasks/task_sheets.dart';
+import 'today_alerts.dart';
 import 'today_view_model.dart';
 
 /// Answers three questions at a glance: how much did I scroll, what must I do,
@@ -98,6 +99,7 @@ class TodayScreen extends StatelessWidget {
                   children: [for (final h in vm.habitList) _HabitChip(status: h, onTap: () => vm.toggleHabit(h))],
                 ),
               ),
+            const TodayAlerts(),
           ],
         ),
       ),

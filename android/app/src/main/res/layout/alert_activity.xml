@@ -1,71 +1,146 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Full-screen alert (notify/AlertActivity.kt): what it's for, then Done (task or habit only),
-     Snooze 10 min and Dismiss. App colours, like the widget. -->
+<!-- Full-screen alert (notify/AlertActivity.kt). Top: live clock and date. Middle: bell with
+     pulse rings, the kind tag and the title. Bottom (thumb): Done (task or habit only), then
+     Snooze 10 min and Dismiss. App colours and font. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/brinjal"
-    android:gravity="center"
+    android:background="@drawable/alert_bg"
+    android:fitsSystemWindows="true"
+    android:gravity="center_horizontal"
     android:orientation="vertical"
-    android:padding="32dp">
+    android:paddingStart="28dp"
+    android:paddingTop="24dp"
+    android:paddingEnd="28dp"
+    android:paddingBottom="28dp">
 
-    <ImageView
-        android:layout_width="56dp"
-        android:layout_height="56dp"
-        android:importantForAccessibility="no"
-        android:src="@drawable/ic_notif"
-        android:tint="@color/haldi" />
+    <TextClock
+        android:id="@+id/alert_time"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:format12Hour="h:mm"
+        android:format24Hour="HH:mm"
+        android:textColor="@color/chalk"
+        android:textSize="72sp" />
+
+    <TextClock
+        android:id="@+id/alert_date"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:format12Hour="EEEE, d MMMM"
+        android:format24Hour="EEEE, d MMMM"
+        android:textColor="@color/muted"
+        android:textSize="16sp" />
+
+    <Space
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <FrameLayout
+        android:layout_width="220dp"
+        android:layout_height="220dp">
+
+        <View
+            android:id="@+id/alert_pulse1"
+            android:layout_width="150dp"
+            android:layout_height="150dp"
+            android:layout_gravity="center"
+            android:alpha="0"
+            android:background="@drawable/alert_ring" />
+
+        <View
+            android:id="@+id/alert_pulse2"
+            android:layout_width="150dp"
+            android:layout_height="150dp"
+            android:layout_gravity="center"
+            android:alpha="0"
+            android:background="@drawable/alert_ring" />
+
+        <ImageView
+            android:layout_width="120dp"
+            android:layout_height="120dp"
+            android:layout_gravity="center"
+            android:background="@drawable/alert_bell_bg"
+            android:importantForAccessibility="no"
+            android:padding="32dp"
+            android:src="@drawable/ic_alert_bell" />
+    </FrameLayout>
 
     <TextView
+        android:id="@+id/alert_kind"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp"
-        android:text="Alert"
-        android:textColor="@color/muted"
-        android:textSize="16sp" />
+        android:background="@drawable/alert_tag_bg"
+        android:paddingStart="14dp"
+        android:paddingTop="5dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="5dp"
+        android:textColor="@color/haldi"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
     <TextView
         android:id="@+id/alert_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center"
-        android:maxLines="4"
+        android:layout_marginTop="14dp"
         android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="3"
         android:textColor="@color/chalk"
-        android:textSize="30sp"
-        android:textStyle="bold" />
+        android:textSize="32sp" />
 
-    <Button
+    <Space
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <TextView
         android:id="@+id/alert_done"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginTop="48dp"
-        android:backgroundTint="@color/pista"
+        android:layout_height="64dp"
+        android:background="@drawable/alert_btn_done"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
         android:text="Done"
-        android:textAllCaps="false"
         android:textColor="@color/brinjal"
-        android:textSize="17sp" />
+        android:textSize="19sp" />
 
-    <Button
-        android:id="@+id/alert_snooze"
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:backgroundTint="@color/surface_high"
-        android:text="Snooze 10 min"
-        android:textAllCaps="false"
-        android:textColor="@color/chalk"
-        android:textSize="17sp" />
+        android:orientation="horizontal">
 
-    <Button
-        android:id="@+id/alert_dismiss"
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:layout_marginTop="12dp"
-        android:backgroundTint="@color/surface_high"
-        android:text="Dismiss"
-        android:textAllCaps="false"
-        android:textColor="@color/chalk"
-        android:textSize="17sp" />
+        <TextView
+            android:id="@+id/alert_snooze"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:background="@drawable/alert_btn_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="Snooze 10 min"
+            android:textColor="@color/chalk"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/alert_dismiss"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:background="@drawable/alert_btn_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="Dismiss"
+            android:textColor="@color/chalk"
+            android:textSize="16sp" />
+    </LinearLayout>
 </LinearLayout>

@@ -11,22 +11,26 @@ import '../../core/widgets/common.dart';
 import '../../core/widgets/every_picker.dart';
 import '../tasks/task_sheets.dart';
 
-/// Alerts waiting to ring, and "New alert". An alert rings once at its time with the alarm
-/// sound (full screen when the phone is locked), unless its task or habit is already done.
-class AlertsScreen extends StatefulWidget {
-  const AlertsScreen({super.key});
+/// Today's "Alerts" section: the next alerts (3, "Show all" for more), + New, and a row to
+/// allow full screen when it's off. An alert rings once at its time with the alarm sound
+/// (full screen when the phone is locked), unless its task or habit is already done.
+class TodayAlerts extends StatefulWidget {
+  const TodayAlerts({super.key});
 
   @override
-  State<AlertsScreen> createState() => _AlertsScreenState();
+  State<TodayAlerts> createState() => _TodayAlertsState();
 }
 
-class _AlertsScreenState extends State<AlertsScreen> with WidgetsBindingObserver {
+class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
+  static const _shown = 3;
+
   late final _repo = context.read<AlertsRepository>();
   late final _signal = context.read<DataSignal>();
   late final _bridge = context.read<NativeBridge>();
   List<Alert> _alerts = const [];
   bool _loaded = false;
   bool _fullScreen = true;
+  bool _all = false;
 
   @override
   void initState() {
@@ -87,55 +91,60 @@ class _AlertsScreenState extends State<AlertsScreen> with WidgetsBindingObserver
   @override
   Widget build(BuildContext context) {
     final c = context.ew;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Alerts')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _new,
-        backgroundColor: c.good,
-        foregroundColor: c.onAccent,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('New alert'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 96),
-        children: [
-          if (!_fullScreen)
-            ListTile(
-              leading: Icon(Icons.fullscreen_rounded, color: c.warn),
-              title: const Text('Allow full screen'),
-              subtitle: const Text('Off: alerts still ring, as a banner instead of over the lock screen.'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: _bridge.openFullScreen,
+    final shown = _all ? _alerts : _alerts.take(_shown).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SectionTitle(
+          'Alerts',
+          trailing: TextButton.icon(
+            onPressed: _new,
+            icon: const Icon(Icons.add_rounded, size: 20),
+            label: const Text('New'),
+          ),
+        ),
+        if (!_fullScreen)
+          ListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            leading: Icon(Icons.fullscreen_rounded, color: c.warn),
+            title: const Text('Allow full screen'),
+            subtitle: const Text('Off: alerts still ring, as a banner instead of over the lock screen.'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _bridge.openFullScreen,
+          ),
+        if (_loaded && _alerts.isEmpty)
+          EmptyState(line: 'No alerts.', action: 'New alert', onPressed: _new),
+        for (final a in shown)
+          ListTile(
+            contentPadding: const EdgeInsets.only(left: 20, right: 8),
+            leading: Icon(
+              a.taskId != null
+                  ? Icons.check_circle_outline_rounded
+                  : a.habitId != null
+                      ? Icons.repeat_rounded
+                      : Icons.alarm_rounded,
+              color: c.muted,
             ),
-          if (_loaded && _alerts.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-              child: Text(
-                'No alerts. An alert rings at the time you pick, for a task, a habit or anything. '
-                "It's skipped if that task or habit is already done.",
-                style: context.type.bodyMedium?.copyWith(color: c.muted),
+            title: Text(a.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text(formatReminder(a.at, daily: false)),
+            trailing: IconButton(
+              tooltip: 'Delete alert',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () => _repo.delete(a.id),
+            ),
+          ),
+        if (_alerts.length > _shown)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 8),
+              child: TextButton(
+                onPressed: () => setState(() => _all = !_all),
+                child: Text(_all ? 'Show less' : 'Show all ${_alerts.length}'),
               ),
             ),
-          for (final a in _alerts)
-            ListTile(
-              leading: Icon(
-                a.taskId != null
-                    ? Icons.check_circle_outline_rounded
-                    : a.habitId != null
-                        ? Icons.repeat_rounded
-                        : Icons.alarm_rounded,
-                color: c.muted,
-              ),
-              title: Text(a.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-              subtitle: Text(formatReminder(a.at, daily: false)),
-              trailing: IconButton(
-                tooltip: 'Delete alert',
-                icon: const Icon(Icons.delete_outline_rounded),
-                onPressed: () => _repo.delete(a.id),
-              ),
-            ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }
@@ -258,8 +267,8 @@ class _AlertFormState extends State<_AlertForm> {
             const SizedBox(height: 4),
             Text(
               _for == _For.text
-                  ? 'Rings with the alarm sound until you answer.'
-                  : 'Rings with the alarm sound until you answer. Skipped if it is already done by then.',
+                  ? 'Rings with the alert sound until you answer.'
+                  : 'Rings with the alert sound until you answer. Skipped if it is already done by then.',
               style: context.type.bodySmall,
             ),
             const SizedBox(height: 16),

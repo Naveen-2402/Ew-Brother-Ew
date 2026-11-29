@@ -482,7 +482,7 @@ class HabitsRepository {
 
 // ============================================================================ alerts
 
-/// Alerts (Settings > Reminders > Alerts). Native rings them (AlarmScheduler, Notifier.postAlert)
+/// Alerts (Today > Alerts). Native rings them (AlarmScheduler, Notifier.postAlert)
 /// and removes them when answered; a task's alert stays through delete and undo, and is
 /// dropped when due if the task is gone.
 class AlertsRepository {

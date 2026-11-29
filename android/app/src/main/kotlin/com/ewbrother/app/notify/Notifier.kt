@@ -10,7 +10,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.media.AudioAttributes
-import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import com.ewbrother.app.MainActivity
@@ -30,8 +29,13 @@ object Notifier {
     /** Habit and task reminders: heads-up, with the app's click sound (channels can't change sound later). */
     private const val CH_ALERT = "habit_task_reminders"
 
-    /** Alerts: the phone's alarm sound, repeated until answered; full screen when locked. */
-    private const val CH_ALARM = "alerts"
+    /**
+     * Alerts: the app's alert sound (res/raw/alert_sound.mp3) at alarm volume, repeated until
+     * answered; full screen when locked. A channel's sound is fixed once created, so a new sound
+     * needs a new id; [OLD_ALARM_CHANNELS] are deleted.
+     */
+    private const val CH_ALARM = "alerts_v2"
+    private val OLD_ALARM_CHANNELS = listOf("alerts")
 
     const val ID_STATUS = 1
     const val ID_MORNING = 2
@@ -68,12 +72,12 @@ object Notifier {
                 enableVibration(true)
             }
         )
+        OLD_ALARM_CHANNELS.forEach { nm.deleteNotificationChannel(it) }
         nm.createNotificationChannel(
             NotificationChannel(CH_ALARM, "Alerts", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "Alerts you set for a time. They ring until you answer."
                 setSound(
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    Uri.parse("android.resource://${ctx.packageName}/${R.raw.alert_sound}"),
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -323,8 +327,13 @@ object Notifier {
         if (a.title == null || a.done || !canPost(ctx)) return
         ensureChannels(ctx)
         val req = alertId.toInt()
+        val kind = when {
+            a.taskId != null -> "Task"
+            a.habitId != null -> "Habit"
+            else -> "Alert"
+        }
         val screen = PendingIntent.getActivity(
-            ctx, req, AlertActivity.intent(ctx, alertId, a.title, a.forItem),
+            ctx, req, AlertActivity.intent(ctx, alertId, a.title, kind, a.forItem),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val dismiss = broadcast(ctx, ActionReceiver.ACTION_ALERT_DISMISS, req, alertId)
@@ -333,13 +342,7 @@ object Notifier {
             .setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentTitle(a.title)
-            .setContentText(
-                when {
-                    a.taskId != null -> "Task alert"
-                    a.habitId != null -> "Habit alert"
-                    else -> "Alert"
-                }
-            )
+            .setContentText(if (a.forItem) "$kind alert" else kind)
             .setContentIntent(screen)
             .setFullScreenIntent(screen, true)
             .setDeleteIntent(dismiss)

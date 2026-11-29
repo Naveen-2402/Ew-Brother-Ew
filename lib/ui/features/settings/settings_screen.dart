@@ -9,7 +9,6 @@ import '../../../domain/models.dart';
 import '../../app_controller.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
-import 'alerts_screen.dart';
 import 'detection_screen.dart';
 import 'focus_apps_screen.dart';
 import 'messages_screen.dart';
@@ -204,12 +203,6 @@ class SettingsScreen extends StatelessWidget {
                           'so today is not cut short or reset.',
                   style: context.type.bodySmall,
                 ),
-              ),
-              ListTile(
-                title: const Text('Alerts'),
-                subtitle: const Text('Ring at a time for a task, a habit or anything, unless it is done'),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => _push(context, const AlertsScreen()),
               ),
               SwitchListTile(
                 value: s.morningOn,

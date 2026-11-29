@@ -451,9 +451,12 @@ class TodayWidget : AppWidgetProvider() {
 
         private val fonts = HashMap<Int, Typeface>()
 
-        /** The app's font (Bricolage Grotesque from the Flutter assets); own cache, any thread. */
+        /**
+         * The app's font (Bricolage Grotesque from the Flutter assets); own cache, any thread.
+         * Also used by the full-screen alert (AlertActivity).
+         */
         @Synchronized
-        private fun font(ctx: Context, weight: Int, width: Int): Typeface {
+        fun font(ctx: Context, weight: Int, width: Int): Typeface {
             val key = weight * 1000 + width
             fonts[key]?.let { return it }
             val tf = try {

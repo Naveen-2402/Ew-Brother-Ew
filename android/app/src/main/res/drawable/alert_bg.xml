@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Full-screen alert background: brinjal fading down, with a soft haldi glow behind the bell. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:endColor="@color/brinjal"
+                android:startColor="@color/surface" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:centerX="0.5"
+                android:centerY="0.42"
+                android:endColor="#001C1524"
+                android:gradientRadius="320dp"
+                android:startColor="#33FFB547"
+                android:type="radial" />
+        </shape>
+    </item>
+</layer-list>
