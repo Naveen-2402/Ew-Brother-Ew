@@ -417,9 +417,12 @@ class TodayWidget : AppWidgetProvider() {
             return bmp
         }
 
-        /** A habit's count so far (3 of 8): a green arc on a dark track, the count in the middle. */
-        private fun habitRing(ctx: Context, count: Int, target: Int): Bitmap {
-            val dp = ctx.resources.displayMetrics.density.coerceIn(1f, 3f)
+        /**
+         * A count so far (3 of 8): a green arc on a dark track, the count in the middle. [sizeDp]:
+         * 22 on the widget, bigger on the notification cards (NotifCards).
+         */
+        fun habitRing(ctx: Context, count: Int, target: Int, sizeDp: Float = 22f): Bitmap {
+            val dp = ctx.resources.displayMetrics.density.coerceIn(1f, 3f) * sizeDp / 22f
             val size = (22 * dp).roundToInt()
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)

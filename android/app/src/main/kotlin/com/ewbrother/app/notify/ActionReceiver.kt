@@ -1,8 +1,14 @@
 package com.ewbrother.app.notify
 
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import com.ewbrother.app.MainActivity
 import com.ewbrother.app.data.Keys
 import com.ewbrother.app.data.Store
@@ -62,6 +68,14 @@ class ActionReceiver : BroadcastReceiver() {
                     SRC_HABIT -> Notifier.postHabit(ctx, id, fromAlarm = false) // shows the new count, or clears when done
                 }
                 afterDataChange(ctx)
+            }
+            ACTION_COPY_LINK -> { // task reminder card: copies the task's link (the app never opens it)
+                val link = store.taskLink(id) ?: return
+                Handler(Looper.getMainLooper()).post {
+                    ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Link", link))
+                    // Android 13+ shows its own "Copied" note.
+                    if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, "Link copied", Toast.LENGTH_SHORT).show()
+                }
             }
             ACTION_TOGGLE_MONITOR -> {
                 val on = store.get(Keys.MONITOR_ON) == "1"
@@ -127,6 +141,7 @@ class ActionReceiver : BroadcastReceiver() {
         const val ACTION_TICK_HABIT = "com.ewbrother.app.TICK_HABIT"
         const val ACTION_HABIT_MINUS = "com.ewbrother.app.HABIT_MINUS"
         const val ACTION_TOGGLE_MONITOR = "com.ewbrother.app.TOGGLE_MONITOR"
+        const val ACTION_COPY_LINK = "com.ewbrother.app.COPY_LINK"
         const val ACTION_ALARM = "com.ewbrother.app.ALARM"
         const val ACTION_ALERT_DONE = "com.ewbrother.app.ALERT_DONE"
         const val ACTION_ALERT_SNOOZE = "com.ewbrother.app.ALERT_SNOOZE"

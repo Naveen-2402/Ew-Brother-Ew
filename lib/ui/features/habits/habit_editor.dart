@@ -11,27 +11,36 @@ import '../../core/habit_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/every_picker.dart';
+import 'pause_sheet.dart';
 
 /// Create or edit a habit: name, icon, days of the week, times per day, reminders (off, once,
-/// or repeating every N minutes within a time range).
-Future<void> showHabitEditor(BuildContext context, {Habit? habit}) {
+/// or repeating every N minutes within a time range). Editing also offers Pause and Delete.
+/// [streak]: the habit's streak, for the pause sheet's "Streak stays at N".
+Future<void> showHabitEditor(BuildContext context, {Habit? habit, int? streak}) {
   final repo = context.read<HabitsRepository>();
   final app = context.read<AppController>();
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    builder: (_) => _HabitForm(repo: repo, app: app, habit: habit, outer: context),
+    builder: (_) => _HabitForm(repo: repo, app: app, habit: habit, streak: streak, outer: context),
   );
 }
 
 enum _RemindMode { off, once, range }
 
 class _HabitForm extends StatefulWidget {
-  const _HabitForm({required this.repo, required this.app, required this.habit, required this.outer});
+  const _HabitForm({
+    required this.repo,
+    required this.app,
+    required this.habit,
+    required this.streak,
+    required this.outer,
+  });
 
   final HabitsRepository repo;
   final AppController app;
   final Habit? habit;
+  final int? streak;
   final BuildContext outer;
 
   @override
@@ -40,6 +49,18 @@ class _HabitForm extends StatefulWidget {
 
 class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMixin {
   late final _name = TextEditingController(text: widget.habit?.name ?? '');
+  late final _why = TextEditingController(text: widget.habit?.why ?? '');
+
+  /// A different example each time the form opens.
+  static const _whyExamples = [
+    'So I sleep better',
+    'For a clear head in the morning',
+    'To keep up with my kids',
+    'So my back stops hurting',
+    'To feel proud at night',
+    'Because future me will thank me',
+  ];
+  late final String _whyHint = _whyExamples[DateTime.now().millisecondsSinceEpoch % _whyExamples.length];
   late String _icon = widget.habit?.icon ?? 'spark';
   late int _days = widget.habit?.days ?? Habit.everyDay;
   bool _daysError = false; // saved with no day picked: chips outlined red
@@ -60,6 +81,7 @@ class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMi
   @override
   void dispose() {
     _name.dispose();
+    _why.dispose();
     _shake.dispose();
     super.dispose();
   }
@@ -84,10 +106,16 @@ class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMi
   }
 
   HabitPlan get _plan => switch (_mode) {
-        _RemindMode.off => HabitPlan(target: _target, days: _days),
-        _RemindMode.once => HabitPlan(target: _target, reminder: _at, days: _days),
-        _RemindMode.range =>
-          HabitPlan(target: _target, reminder: _from, every: _every, until: _until, days: _days),
+        _RemindMode.off => HabitPlan(target: _target, days: _days, why: _why.text),
+        _RemindMode.once => HabitPlan(target: _target, reminder: _at, days: _days, why: _why.text),
+        _RemindMode.range => HabitPlan(
+            target: _target,
+            reminder: _from,
+            every: _every,
+            until: _until,
+            days: _days,
+            why: _why.text,
+          ),
       };
 
   Future<void> _save() async {
@@ -135,7 +163,18 @@ class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMi
               maxLength: maxTitleLength,
               decoration: const InputDecoration(hintText: 'Drink water, walk, read 10 pages', counterText: ''),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _why,
+              textCapitalization: TextCapitalization.sentences,
+              maxLength: 80,
+              decoration: InputDecoration(
+                labelText: 'Why it matters to you',
+                hintText: _whyHint,
+                prefixIcon: const Icon(Icons.favorite_border_rounded),
+              ),
+            ),
+            const SizedBox(height: 8),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -324,6 +363,14 @@ class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMi
                       if (outer.mounted) showSnack(outer, 'Habit deleted');
                     },
                     child: const Text('Delete'),
+                  ),
+                if (widget.habit != null)
+                  TextButton(
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      if (widget.outer.mounted) showPauseSheet(widget.outer, widget.habit!, streak: widget.streak);
+                    },
+                    child: Text(widget.habit!.openPause(widget.app.today) == null ? 'Pause' : 'Edit pause'),
                   ),
                 const Spacer(),
                 FilledButton(onPressed: _save, child: Text(widget.habit == null ? 'Add habit' : 'Save')),

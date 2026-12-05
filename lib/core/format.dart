@@ -14,20 +14,42 @@ String formatHour(int h) {
   return h < 12 ? '$h AM' : '${h - 12} PM';
 }
 
-/// "HH:mm" -> "8:00 AM".
-String formatClock(String hhmm) {
+/// "HH:mm" -> "8:00 AM". [short]: "8 AM" on the hour.
+String formatClock(String hhmm, {bool short = false}) {
   final p = hhmm.split(':');
   final h = int.tryParse(p.first) ?? 0;
   final m = p.length > 1 ? (int.tryParse(p[1]) ?? 0) : 0;
   final hour12 = h % 12 == 0 ? 12 : h % 12;
-  return '$hour12:${m.toString().padLeft(2, '0')} ${h < 12 ? 'AM' : 'PM'}';
+  final mm = short && m == 0 ? '' : ':${m.toString().padLeft(2, '0')}';
+  return '$hour12$mm ${h < 12 ? 'AM' : 'PM'}';
 }
+
+/// The clock of [t]: "6:30 PM".
+String formatTime(DateTime t) => formatClock('${t.hour}:${twoDigits(t.minute)}');
+
+/// Repeat reminder: "Every 30 min · 9 AM–9 PM", "Every 1 h 30 min · 9:30 AM–6 PM".
+String formatEvery(int minutes, String from, String until) =>
+    'Every ${formatDuration(minutes * 60)} · ${formatClock(from, short: true)}–${formatClock(until, short: true)}';
+
+/// Days from day key [from] to [to] ("yyyy-MM-dd"). UTC, so a daylight-saving day still counts as one.
+int daysBetween(String from, String to) {
+  final a = DateTime.parse(from);
+  final b = DateTime.parse(to);
+  return DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+}
+
+/// How long a task has been on the list: "Added today", "Added yesterday", "Open 3 days".
+String formatTaskAge(int days) => switch (days) {
+      <= 0 => 'Added today',
+      1 => 'Added yesterday',
+      _ => 'Open $days days',
+    };
 
 String twoDigits(int v) => v.toString().padLeft(2, '0');
 
 /// Task reminder: "Daily 6:30 PM", "Today 6:30 PM", "Tomorrow 9:00 AM", "12 Nov, 9:00 AM".
 String formatReminder(DateTime at, {required bool daily, DateTime? now}) {
-  final clock = formatClock('${at.hour}:${twoDigits(at.minute)}');
+  final clock = formatTime(at);
   if (daily) return 'Daily $clock';
   final n = now ?? DateTime.now();
   // UTC dates: a 23-hour daylight-saving day would otherwise count as 0 days.
@@ -58,15 +80,25 @@ const monthLong = [
 const monthShort = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /// "Today", "Yesterday", "Tomorrow", "Tue 21 Oct" (year added when not this year).
-String formatDayKey(String key, String today) {
+/// [inline]: "today", "yesterday", "tomorrow", for the middle of a sentence.
+String formatDayKey(String key, String today, {bool inline = false}) {
   final d = DateTime.parse(key);
   final t = DateTime.parse(today);
-  final diff = DateTime(t.year, t.month, t.day).difference(DateTime(d.year, d.month, d.day)).inDays;
-  if (diff == 0) return 'Today';
-  if (diff == 1) return 'Yesterday';
-  if (diff == -1) return 'Tomorrow';
+  final diff = daysBetween(key, today);
+  if (diff == 0) return inline ? 'today' : 'Today';
+  if (diff == 1) return inline ? 'yesterday' : 'Yesterday';
+  if (diff == -1) return inline ? 'tomorrow' : 'Tomorrow';
   final base = '${weekdayShort[d.weekday - 1]} ${d.day} ${monthShort[d.month - 1]}';
   return d.year == t.year ? base : '$base ${d.year}';
+}
+
+/// Days [from] to [to], both included: "12–18 Dec", "28 Nov–4 Dec", "28 Dec 2026–3 Jan 2027".
+String formatDayRange(String from, String to) {
+  final a = DateTime.parse(from);
+  final b = DateTime.parse(to);
+  if (a.year != b.year) return '${formatShortDate(from, withYear: true)}–${formatShortDate(to, withYear: true)}';
+  if (a.month != b.month) return '${formatShortDate(from)}–${formatShortDate(to)}';
+  return a.day == b.day ? formatShortDate(to) : '${a.day}–${formatShortDate(to)}';
 }
 
 /// "21 Oct" or "21 Oct 2025".

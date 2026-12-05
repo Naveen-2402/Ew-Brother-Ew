@@ -9,11 +9,13 @@ import '../../app_controller.dart';
 import '../../core/habit_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/brain_mood.dart';
+import '../../core/widgets/celebrate.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/mascot.dart';
 import '../habits/habit_editor.dart';
 import '../settings/permissions_screen.dart';
 import '../settings/settings_screen.dart';
+import '../tasks/task_review_sheet.dart';
 import '../tasks/task_sheets.dart';
 import 'today_alerts.dart';
 import 'today_view_model.dart';
@@ -40,12 +42,41 @@ class TodayScreen extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
               child: Row(
                 children: [
-                  const Mascot(size: 30),
+                  // The mascot's face follows the day; tap it (or its line) for another line.
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: vm.nextLine,
+                    child: Mascot(size: 38, mood: vm.mascotMood, animate: true, nod: vm.nods),
+                  ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      '${weekdayLong[now.weekday - 1]}, ${now.day} ${monthLong[now.month - 1]}',
-                      style: context.type.titleSmall,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: vm.nextLine,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${weekdayLong[now.weekday - 1]}, ${now.day} ${monthLong[now.month - 1]}',
+                            style: context.type.titleSmall,
+                          ),
+                          if (vm.loaded)
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 200),
+                              layoutBuilder: (current, previous) => Stack(
+                                alignment: Alignment.centerLeft,
+                                children: [...previous, ?current],
+                              ),
+                              child: Text(
+                                vm.speech,
+                                key: ValueKey(vm.speech),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: context.type.bodySmall,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                   _MonitorPill(vm: vm),
@@ -62,6 +93,7 @@ class TodayScreen extends StatelessWidget {
               ),
             ),
             if (!perms) const _SetupBanner(),
+            if (vm.freshStart != null) _FreshStart(line: vm.freshStart!, onClose: vm.closeFreshStart),
             FadeSlideIn(child: _ReelBlock(vm: vm)),
             FadeSlideIn(index: 1, child: _Figures(vm: vm)),
             SectionTitle(
@@ -76,6 +108,7 @@ class TodayScreen extends StatelessWidget {
             else
               for (final (i, t) in vm.top.indexed)
                 FadeSlideIn(key: ValueKey('top-${t.id}'), index: 2 + i, child: _TaskRow(task: t, onTap: () => vm.toggleTask(t))),
+            if (vm.oldTasks.isNotEmpty) _ReviewCard(tasks: vm.oldTasks),
             SectionTitle(
               'Habits',
               trailing: TextButton(
@@ -83,12 +116,27 @@ class TodayScreen extends StatelessWidget {
                 child: const Text('All habits'),
               ),
             ),
+            if (vm.loaded && (vm.weekDue > 0 || vm.pausedToday > 0))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Text(
+                  [
+                    if (vm.weekDue > 0) 'This week: ${vm.weekDone} of ${vm.weekDue}',
+                    if (vm.pausedToday > 0) '${vm.pausedToday} paused',
+                  ].join(' · '),
+                  style: context.type.bodySmall,
+                ),
+              ),
+            if (vm.focus != null) _FocusCard(status: vm.focus!),
             if (vm.loaded && vm.habitCount == 0)
               EmptyState(line: 'No habits yet.', action: 'Add a habit', onPressed: () => showHabitEditor(context))
             else if (vm.loaded && vm.habitList.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                child: Text('Rest day: no habits due today.', style: context.type.bodyMedium),
+                child: Text(
+                  vm.pausedToday > 0 ? 'No habits due today.' : 'Rest day: no habits due today.',
+                  style: context.type.bodyMedium,
+                ),
               )
             else
               Padding(
@@ -96,11 +144,132 @@ class TodayScreen extends StatelessWidget {
                 child: Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: [for (final h in vm.habitList) _HabitChip(status: h, onTap: () => vm.toggleHabit(h))],
+                  children: [
+                    for (final h in vm.habitList)
+                      _HabitChip(key: ValueKey(h.habit.id), status: h, onTap: () => vm.toggleHabit(h)),
+                  ],
                 ),
               ),
             const TodayAlerts(),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Monday or the 1st: a fresh start, closed with the cross.
+class _FreshStart extends StatelessWidget {
+  const _FreshStart({required this.line, required this.onClose});
+
+  final String line;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ew;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 6, 4, 6),
+      decoration: BoxDecoration(color: c.good.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(18)),
+      child: Row(
+        children: [
+          Icon(Icons.flag_rounded, color: c.good, size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Text(line, style: context.type.bodyMedium?.copyWith(color: c.text))),
+          IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded, size: 20), onPressed: onClose),
+        ],
+      ),
+    );
+  }
+}
+
+/// The focus habit from the Sunday review, with this week's ring.
+class _FocusCard extends StatelessWidget {
+  const _FocusCard({required this.status});
+
+  final HabitStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ew;
+    final s = status;
+    final line = s.weekDue == 0
+        ? 'Resting this week'
+        : s.weekDone >= s.weekDue
+            ? 'Week done'
+            : '${s.weekDone} of ${s.weekDue} days this week';
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: c.good.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 36,
+            child: CircularProgressIndicator(
+              value: s.weekDue == 0 ? 0 : s.weekDone / s.weekDue,
+              strokeWidth: 4,
+              color: c.good,
+              backgroundColor: c.surfaceHigh,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Focus this week', style: context.type.labelMedium?.copyWith(color: c.good)),
+                Text(s.habit.name, style: context.type.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(line, style: context.type.bodySmall),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "3 tasks waiting a week+" with Review: old tasks get a decision instead of piling up.
+class _ReviewCard extends StatelessWidget {
+  const _ReviewCard({required this.tasks});
+
+  final List<Task> tasks;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ew;
+    final n = tasks.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Material(
+        color: c.warn.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => showTaskReview(context, tasks),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+            child: Row(
+              children: [
+                Icon(Icons.hourglass_bottom_rounded, size: 20, color: c.warn),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '$n ${n == 1 ? 'task' : 'tasks'} waiting a week+',
+                    style: context.type.bodyMedium?.copyWith(color: c.text),
+                  ),
+                ),
+                Text('Review', style: context.type.labelLarge?.copyWith(color: c.warn)),
+                Icon(Icons.chevron_right_rounded, color: c.warn),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -444,7 +613,7 @@ class _TaskRow extends StatelessWidget {
 }
 
 class _HabitChip extends StatelessWidget {
-  const _HabitChip({required this.status, required this.onTap});
+  const _HabitChip({super.key, required this.status, required this.onTap});
 
   final HabitStatus status;
   final VoidCallback onTap;
@@ -453,47 +622,50 @@ class _HabitChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.ew;
     final done = status.doneToday;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: done ? c.good.withValues(alpha: 0.14) : Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: done ? c.good.withValues(alpha: 0.55) : c.surfaceHigh, width: 1.5),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                done ? Icons.check_rounded : habitIcon(status.habit.icon),
-                size: 19,
-                color: done ? c.good : c.muted,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                status.habit.name,
-                style: context.type.labelLarge?.copyWith(color: done ? c.muted : c.text),
-              ),
-              if (status.habit.multi) ...[
+    return TickPop(
+      level: status.habit.multi ? status.count : (done ? 1 : 0),
+      done: done,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: done ? c.good.withValues(alpha: 0.14) : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: done ? c.good.withValues(alpha: 0.55) : c.surfaceHigh, width: 1.5),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (done)
+                  DrawnCheck(color: c.good, size: 19)
+                else
+                  Icon(habitIcon(status.habit.icon), size: 19, color: c.muted),
                 const SizedBox(width: 8),
                 Text(
-                  '${status.count}/${status.habit.target}',
-                  style: ewText(13.5, 700, width: 82, color: done ? c.good : c.muted),
+                  status.habit.name,
+                  style: context.type.labelLarge?.copyWith(color: done ? c.muted : c.text),
                 ),
+                if (status.habit.multi) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '${status.count}/${status.habit.target}',
+                    style: ewText(13.5, 700, width: 82, color: done ? c.good : c.muted),
+                  ),
+                ],
+                if (status.streak > 1) ...[
+                  const SizedBox(width: 8),
+                  Icon(Icons.local_fire_department_rounded, size: 15, color: c.warn),
+                  RollingNumber(value: status.streak, style: ewText(15, 760, width: 80, color: c.warn)),
+                ],
               ],
-              if (status.streak > 1) ...[
-                const SizedBox(width: 8),
-                Icon(Icons.local_fire_department_rounded, size: 15, color: c.warn),
-                Text('${status.streak}', style: ewText(15, 760, width: 80, color: c.warn)),
-              ],
-            ],
+            ),
           ),
         ),
       ),

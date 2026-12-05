@@ -81,6 +81,7 @@ class MainActivity : FlutterActivity() {
             ACTION_ADD_TASK -> "addTask"
             ACTION_OPEN_TASKS -> "openTasks"
             ACTION_OPEN_HABITS -> "openHabits"
+            ACTION_OPEN_REVIEW -> "openReview"
             else -> return false
         }
         // Reopened from Recents: the old widget intent comes back; don't act on it again.
@@ -182,6 +183,9 @@ class MainActivity : FlutterActivity() {
             "openAutostart" -> {
                 result.success(Oem.autostartPages().any { open(it) } || open(appDetails()))
             }
+            "openOtherPermissions" -> { // Xiaomi: lock screen and background pop-ups, for alerts
+                result.success(Oem.otherPermissionPages(packageName).any { open(it) } || open(appDetails()))
+            }
             "openAppDetails" -> result.success(open(appDetails()))
             "settingsChanged" -> {
                 EwAccessibilityService.reloadFromAnyThread()
@@ -200,9 +204,10 @@ class MainActivity : FlutterActivity() {
                         val t = store.taskReminder(id)
                         if (t == null || t.done) Notifier.cancel(this, Notifier.ID_TASK_BASE + id.toInt())
                     }
-                    // A habit done for today in the app: take down its reminder too.
-                    store.habitsToday(store.today()).forEach { h ->
-                        if (h.done) Notifier.cancel(this, Notifier.ID_HABIT_BASE + h.id.toInt())
+                    // A habit done for today, paused or deleted in the app: take down its reminder too.
+                    val due = store.habitsToday(store.today()).associateBy { it.id }
+                    Store.jsonList(store.get(Keys.ALARM_HABIT_IDS)).mapNotNull { it.toLongOrNull() }.forEach { id ->
+                        if (due[id]?.done != false) Notifier.cancel(this, Notifier.ID_HABIT_BASE + id.toInt())
                     }
                     TodayWidget.updateAll(this)
                     AlarmScheduler.scheduleAll(this)
@@ -467,6 +472,9 @@ class MainActivity : FlutterActivity() {
         /** Widget section titles: open on that tab. */
         const val ACTION_OPEN_TASKS = "com.ewbrother.app.OPEN_TASKS"
         const val ACTION_OPEN_HABITS = "com.ewbrother.app.OPEN_HABITS"
+
+        /** The Sunday summary notification: opens the week's review screen. */
+        const val ACTION_OPEN_REVIEW = "com.ewbrother.app.OPEN_REVIEW"
         private const val REQ_EXPORT = 41
         private const val REQ_IMPORT = 42
         private const val REQ_NOTIF = 7

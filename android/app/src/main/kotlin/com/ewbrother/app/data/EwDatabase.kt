@@ -47,6 +47,9 @@ class EwDatabase private constructor(context: Context) :
                 5 -> createV5TaskStartDay(db)
                 6 -> createV6HabitDays(db)
                 7 -> createV7Alerts(db)
+                8 -> createV8TaskNotes(db)
+                9 -> createV9HabitPauses(db)
+                10 -> createV10HabitWhy(db)
             }
         }
     }
@@ -226,6 +229,34 @@ class EwDatabase private constructor(context: Context) :
         )
     }
 
+    /** v8: a task's description and link (copied with a tap). NULL = none (every task made before v8). */
+    private fun createV8TaskNotes(db: SQLiteDatabase) {
+        addColumn(db, "tasks", "description", "TEXT")
+        addColumn(db, "tasks", "link", "TEXT")
+    }
+
+    /**
+     * v9: habit pauses. Days [from_day] to [to_day] (logical day keys, both included) count like
+     * rest days: not due, no reminder, the streak neither breaks nor grows. to_day NULL = until
+     * resumed. Past pauses stay, so old streaks keep holding. Not in REQUIRED_TABLES, so older
+     * backups still restore (the upgrade adds it).
+     */
+    private fun createV9HabitPauses(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS habit_pauses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                habit_id INTEGER NOT NULL,
+                from_day TEXT NOT NULL,
+                to_day TEXT)"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_habit_pauses_habit ON habit_pauses(habit_id)")
+    }
+
+    /** v10: why a habit matters, in the user's words (shown on it and in its reminder). NULL = none. */
+    private fun createV10HabitWhy(db: SQLiteDatabase) {
+        addColumn(db, "habits", "why", "TEXT")
+    }
+
     private fun addColumn(db: SQLiteDatabase, table: String, column: String, type: String) {
         val exists = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
             var found = false
@@ -243,7 +274,7 @@ class EwDatabase private constructor(context: Context) :
 
     companion object {
         const val NAME = "focuspal.db"
-        const val VERSION = 7
+        const val VERSION = 10
 
         @Volatile
         private var instance: EwDatabase? = null

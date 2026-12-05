@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Morning top 3 card: a dark sunrise, brinjal to a low warm glow (chalk text stays readable). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="0" android:centerColor="#4A2C3A" android:endColor="#6E4030" android:startColor="@color/brinjal" />
+    <corners android:radius="16dp" />
+</shape>

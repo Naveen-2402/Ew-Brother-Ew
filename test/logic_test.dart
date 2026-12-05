@@ -1,5 +1,8 @@
 import 'package:ew_brother_ew/core/format.dart';
 import 'package:ew_brother_ew/core/logical_day.dart';
+import 'package:ew_brother_ew/domain/messages.dart';
+import 'package:ew_brother_ew/domain/milestones.dart';
+import 'package:ew_brother_ew/domain/models.dart';
 import 'package:ew_brother_ew/domain/score.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -87,6 +90,122 @@ void main() {
       expect(formatReminder(DateTime(2026, 11, 12, 9), daily: false, now: now), '12 Nov, 9:00 AM');
       expect(formatReminder(DateTime(2027, 1, 3, 0, 15), daily: false, now: now), '3 Jan 2027, 12:15 AM');
       expect(formatReminder(DateTime(2026, 10, 1, 7), daily: true, now: now), 'Daily 7:00 AM');
+    });
+
+    test('task info line labels', () {
+      expect(formatClock('09:00', short: true), '9 AM');
+      expect(formatClock('21:30', short: true), '9:30 PM');
+      expect(formatEvery(30, '9:00', '21:00'), 'Every 30 min · 9 AM–9 PM');
+      expect(formatEvery(90, '9:30', '18:00'), 'Every 1 h 30 min · 9:30 AM–6 PM');
+      expect(daysBetween('2026-10-24', '2026-10-27'), 3);
+      expect(daysBetween('2026-12-31', '2027-01-01'), 1);
+      expect(formatTaskAge(0), 'Added today');
+      expect(formatTaskAge(1), 'Added yesterday');
+      expect(formatTaskAge(8), 'Open 8 days');
+    });
+
+    test('day ranges and inline day names', () {
+      expect(formatDayRange('2026-12-12', '2026-12-18'), '12–18 Dec');
+      expect(formatDayRange('2026-11-28', '2026-12-04'), '28 Nov–4 Dec');
+      expect(formatDayRange('2026-12-28', '2027-01-03'), '28 Dec 2026–3 Jan 2027');
+      expect(formatDayRange('2026-12-12', '2026-12-12'), '12 Dec');
+      expect(formatDayKey('2026-12-07', '2026-12-06', inline: true), 'tomorrow');
+      expect(formatDayKey('2026-12-07', '2026-12-06'), 'Tomorrow');
+    });
+  });
+
+  group('Habit pauses', () {
+    const pause = HabitPause(id: 1, from: '2026-12-10', to: '2026-12-12');
+    const open = HabitPause(id: 2, from: '2026-12-20');
+    const habit = Habit(
+      id: 1,
+      name: 'Walk',
+      icon: 'spark',
+      reminderTime: null,
+      isActive: true,
+      position: 0,
+      pauses: [pause, open],
+    );
+
+    test('both ends are paused, the days around are due', () {
+      expect(habit.dueOn('2026-12-09'), isTrue);
+      expect(habit.dueOn('2026-12-10'), isFalse);
+      expect(habit.dueOn('2026-12-12'), isFalse);
+      expect(habit.dueOn('2026-12-13'), isTrue);
+    });
+
+    test('until resumed: paused from its first day on', () {
+      expect(habit.dueOn('2026-12-19'), isTrue);
+      expect(habit.dueOn('2027-03-01'), isFalse);
+    });
+
+    test('the open pause is the one on now or still to come', () {
+      expect(habit.openPause('2026-12-11')?.id, 1);
+      expect(habit.openPause('2026-12-15')?.id, 2);
+    });
+
+    test('a task is open from the later of added day and scheduled day', () {
+      final t = Task(
+        id: 1,
+        title: 'x',
+        isDone: false,
+        isTop3: false,
+        repeatDaily: false,
+        createdAt: DateTime(2026, 12, 1, 10),
+        doneAt: null,
+        position: 0,
+        startDay: '2026-12-04',
+      );
+      expect(t.daysOpen('2026-12-11', 4), 7);
+    });
+  });
+
+  group('Moods and milestones', () {
+    test('habits and top tasks lift the day mood, reels pull it down', () {
+      expect(dayMood(reels: 120, habitsDone: 0, habitsTotal: 4, topDone: 0, topTotal: 3), BrainMood.melting);
+      expect(dayMood(reels: 120, habitsDone: 2, habitsTotal: 4, topDone: 0, topTotal: 3), BrainMood.meh);
+      expect(dayMood(reels: 120, habitsDone: 4, habitsTotal: 4, topDone: 3, topTotal: 3), BrainMood.fresh);
+      expect(dayMood(reels: 10, habitsDone: 0, habitsTotal: 0, topDone: 0, topTotal: 0), BrainMood.fresh);
+    });
+
+    test('mascot mood follows the day', () {
+      MascotMood m({int reels = 0, int done = 0, int total = 4, int hour = 14}) => mascotMoodFor(
+            reels: reels,
+            limit: 100,
+            habitsDone: done,
+            habitsTotal: total,
+            topDone: 0,
+            topTotal: 0,
+            hour: hour,
+          );
+      expect(m(reels: 100), MascotMood.ew);
+      expect(m(reels: 80), MascotMood.worried);
+      expect(m(done: 4), MascotMood.cheering);
+      expect(m(done: 2), MascotMood.happy);
+      expect(m(hour: 6), MascotMood.sleepy);
+      expect(m(), MascotMood.calm);
+    });
+
+    HabitStatus status(int streak, int total) => HabitStatus(
+          habit: const Habit(id: 3, name: 'Walk', icon: 'spark', reminderTime: null, isActive: true, position: 0),
+          doneToday: true,
+          streak: streak,
+          last7: const [true, true, true, true, true, true, true],
+          totalDone: total,
+        );
+
+    test('only the highest new milestone shows; lower ones are marked seen', () {
+      final r = newMilestones([status(22, 40)], {});
+      expect(r.fresh.length, 1);
+      expect(r.fresh.single.n, 21);
+      expect(r.seen, {'3:s7', '3:s21'});
+      expect(newMilestones([status(22, 40)], r.seen).fresh, isEmpty);
+    });
+
+    test('a lifetime milestone and its card text', () {
+      final r = newMilestones([status(2, 50)], {});
+      expect(milestoneText(r.fresh.single).title, '50 times');
+      expect(milestoneText(const Milestone(habit: 'Walk', n: 7, streak: true)).title, '7 days in a row');
     });
   });
 }

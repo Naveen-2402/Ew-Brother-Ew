@@ -112,6 +112,9 @@ class NativeBridge {
   Future<void> openBattery({bool unrestricted = true}) =>
       _call('openBattery', {'mode': unrestricted ? 'unrestricted' : 'saver'});
   Future<void> openAutostart() => _call('openAutostart');
+
+  /// Xiaomi "Other permissions" (lock screen, background pop-ups); App info elsewhere.
+  Future<void> openOtherPermissions() => _call('openOtherPermissions');
   Future<void> openAppDetails() => _call('openAppDetails');
 
   /// Tell the service, alarms, widget and status notification that settings changed.

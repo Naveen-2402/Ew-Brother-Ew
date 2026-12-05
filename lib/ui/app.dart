@@ -6,10 +6,12 @@ import 'package:provider/provider.dart';
 
 import '../core/native_bridge.dart';
 import 'app_controller.dart';
+import 'core/celebrations.dart';
 import 'core/theme.dart';
 import 'features/habits/habits_screen.dart';
 import 'features/habits/habits_view_model.dart';
 import 'features/play/play_screen.dart';
+import 'features/review/review_screen.dart';
 import 'features/stats/stats_screen.dart';
 import 'features/stats/stats_view_model.dart';
 import 'features/tasks/task_sheets.dart';
@@ -53,6 +55,7 @@ class HomeShell extends StatelessWidget {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => TabIndex()),
+        ChangeNotifierProvider(create: (_) => Celebrations()),
         ChangeNotifierProvider(create: (c) => TodayViewModel.of(c)),
         ChangeNotifierProvider(create: (c) => TasksViewModel.of(c)),
         ChangeNotifierProvider(create: (c) => HabitsViewModel.of(c)),
@@ -102,6 +105,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
     final tab = switch (action) {
       'addTask' || 'openTasks' => 1,
       'openHabits' => 2,
+      'openReview' => 0, // the Sunday summary: Today, with the week's review on top
       _ => null,
     };
     if (!mounted || tab == null) return;
@@ -109,6 +113,9 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
     Navigator.of(context).popUntil((r) => r.isFirst);
     _tab.value = tab;
     if (action == 'addTask') showQuickAddTask(context); // the same form as Tasks "+ New"
+    if (action == 'openReview') {
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewScreen()));
+    }
   }
 
   void _onTab() {
@@ -146,6 +153,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
                 slide: _slide,
                 child: _pages[i],
               ),
+            const CelebrationLayer(),
           ],
         ),
         bottomNavigationBar: _NavBar(

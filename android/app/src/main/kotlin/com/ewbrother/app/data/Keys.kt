@@ -33,6 +33,7 @@ object Keys {
     const val EVENING_TIME = "evening_time"
     const val WEEKLY_ON = "weekly_on"
     const val THEME = "theme" // dark | light | system
+    const val DESIGNED_NOTIFS = "designed_notifs" // 1 = card designs (NotifCards), 0 = plain text
     const val EXTRA_REEL_IDS = "extra_reel_ids" // JSON array of view ids added by the user
     const val ALARM_HABIT_IDS = "alarm_habit_ids" // JSON array, internal
     const val ALARM_TASK_IDS = "alarm_task_ids" // JSON array, internal
@@ -75,6 +76,7 @@ object Keys {
         EVENING_TIME to "21:00",
         WEEKLY_ON to "1",
         THEME to "dark",
+        DESIGNED_NOTIFS to "1",
         EXTRA_REEL_IDS to "[]",
         ALARM_HABIT_IDS to "[]",
         ALARM_TASK_IDS to "[]",

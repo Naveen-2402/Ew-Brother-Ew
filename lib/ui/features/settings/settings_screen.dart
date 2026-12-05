@@ -235,6 +235,12 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: const Text('This week against last week, 7 PM'),
               ),
               SwitchListTile(
+                value: s.designedNotifs,
+                onChanged: (v) => app.setFlag(SettingsKeys.designedNotifs, v),
+                title: const Text('Designed notifications'),
+                subtitle: const Text('Cards with the app colours, rings and buttons. Off: plain text'),
+              ),
+              SwitchListTile(
                 value: s.statusNotifOn,
                 onChanged: (v) => app.setFlag(SettingsKeys.statusNotifOn, v),
                 title: const Text('Status notification'),
@@ -250,6 +256,12 @@ class SettingsScreen extends StatelessWidget {
                 value: s.theme,
                 options: const {'dark': 'Dark', 'light': 'Light', 'system': 'System'},
                 onChanged: (v) => app.update({SettingsKeys.theme: v}),
+              ),
+              SwitchListTile(
+                value: s.celebrations,
+                onChanged: (v) => app.remember({SettingsKeys.celebrationsOn: v ? '1' : '0'}), // Flutter only
+                title: const Text('Celebrations'),
+                subtitle: const Text('Bursts, milestone cards and the all-done moment'),
               ),
             ],
           ),

@@ -2,26 +2,32 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../data/repositories.dart';
+import '../../../domain/messages.dart';
 import '../../../domain/models.dart';
 import '../../app_controller.dart';
+import '../../core/celebrations.dart';
 import '../../core/widgets/common.dart';
 
 class TasksViewModel extends ChangeNotifier {
-  TasksViewModel({required this.app, required this.repo}) {
+  TasksViewModel({required this.app, required this.repo, required this.celebrations}) {
     app.addListener(_onApp);
     app.signal.addListener(load);
     load();
   }
 
   factory TasksViewModel.of(BuildContext c) =>
-      TasksViewModel(app: c.read<AppController>(), repo: c.read<TasksRepository>());
+      TasksViewModel(app: c.read<AppController>(), repo: c.read<TasksRepository>(), celebrations: c.read<Celebrations>());
 
   final AppController app;
   final TasksRepository repo;
+  final Celebrations celebrations;
 
   List<Task> open = const [];
   List<Task> doneToday = const [];
   List<Task> scheduled = const [];
+
+  /// Open repeat-daily tasks: days in a row done before today (2 or more only).
+  Map<int, int> runs = const {};
   bool loaded = false;
   String _day = '';
   bool _disposed = false;
@@ -38,9 +44,15 @@ class TasksViewModel extends ChangeNotifier {
     final gen = ++_generation;
     _day = app.today;
     final ({List<Task> open, List<Task> doneToday, List<Task> scheduled}) r;
+    final Map<int, int> daily;
     try {
       await repo.rollover(app.dayStart);
       r = await repo.list(app.dayStart);
+      daily = await repo.dailyRuns(
+        [for (final t in r.open) if (t.repeatDaily) t.id],
+        app.today,
+        app.settings.dayResetHour,
+      );
     } catch (_) {
       return; // keep what's on screen; the next signal loads again
     }
@@ -48,15 +60,25 @@ class TasksViewModel extends ChangeNotifier {
     open = r.open;
     doneToday = r.doneToday;
     scheduled = r.scheduled;
+    runs = daily;
     loaded = true;
     _notify();
   }
 
-  Future<void> complete(Task t) async {
+  /// Ticks [t] off and returns the line for the snack. A top 3 task also gets a burst.
+  String complete(Task t) {
     tickHaptic();
+    final line = taskDoneLine(
+      t,
+      openLeft: open.length - 1,
+      daysOpen: t.daysOpen(app.today, app.settings.dayResetHour),
+      hour: DateTime.now().hour,
+    );
     open = open.where((x) => x.id != t.id).toList();
     _notify();
-    await repo.setDone(t.id, true);
+    if (t.isTop3 && app.settings.celebrations) celebrations.add(Celebration(CelebrationKind.burst));
+    repo.setDone(t.id, true).ignore(); // the list reloads on the next signal either way
+    return line;
   }
 
   Future<void> reopen(Task t) async {

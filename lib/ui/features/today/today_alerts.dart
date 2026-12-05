@@ -13,9 +13,10 @@ import '../tasks/task_sheets.dart';
 
 /// Today's "Alerts" section: the next alerts (3, "Show all" for more), + New, and a row for each
 /// phone setting that would keep alerts from ringing well (notifications, exact alarms on
-/// Android 12, alarm volume, full screen). An alert rings at its time with the alarm sound at
-/// alarm volume (full screen when the phone is locked) until answered; 10 minutes unanswered, it
-/// snoozes itself and rings again. It doesn't ring if its task or habit is already done.
+/// Android 12, alarm volume, and full screen while an alert is due within a day: some phones,
+/// like HyperOS, turn it off by themselves, so asking all the time would nag). An alert rings at
+/// its time with the alarm sound at alarm volume (full screen when the phone is locked) until
+/// answered; 10 minutes unanswered, it snoozes itself and rings again. It doesn't ring if its task or habit is already done.
 class TodayAlerts extends StatefulWidget {
   const TodayAlerts({super.key});
 
@@ -86,6 +87,8 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
         repo: _repo,
         tasks: [...t.open, ...t.scheduled],
         habits: [for (final s in h) s.habit],
+        bridge: _bridge,
+        fullScreen: _perms.fullScreen,
       ),
     );
   }
@@ -110,6 +113,8 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
     final c = context.ew;
     final p = _perms;
     final shown = _all ? _alerts : _alerts.take(_shown).toList();
+    final dayAhead = DateTime.now().add(const Duration(hours: 24));
+    final dueSoon = _alerts.any((a) => a.at.isBefore(dayAhead));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -133,9 +138,10 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
         if (!p.alarmVolume)
           _fix(Icons.volume_off_rounded, 'Alarm volume is off', 'Alerts ring at alarm volume. Tap to turn it up.',
               _raiseVolume),
-        if (!p.fullScreen)
+        if (!p.fullScreen && dueSoon)
           _fix(Icons.fullscreen_rounded, 'Allow full screen',
-              'Off: alerts still ring, as a banner instead of over the lock screen.', _bridge.openFullScreen),
+              'Off: the next alert rings as a banner, not over the lock screen. Some phones turn this off by themselves.',
+              _bridge.openFullScreen),
         if (_loaded && _alerts.isEmpty)
           EmptyState(line: 'No alerts.', action: 'New alert', onPressed: _new),
         for (final a in shown)
@@ -176,17 +182,28 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
 enum _For { task, habit, text }
 
 class _AlertForm extends StatefulWidget {
-  const _AlertForm({required this.repo, required this.tasks, required this.habits});
+  const _AlertForm({
+    required this.repo,
+    required this.tasks,
+    required this.habits,
+    required this.bridge,
+    required this.fullScreen,
+  });
 
   final AlertsRepository repo;
   final List<Task> tasks;
   final List<Habit> habits;
+  final NativeBridge bridge;
+
+  /// Full screen notifications allowed when the sheet opened (always true below Android 14).
+  final bool fullScreen;
 
   @override
   State<_AlertForm> createState() => _AlertFormState();
 }
 
-class _AlertFormState extends State<_AlertForm> {
+class _AlertFormState extends State<_AlertForm> with WidgetsBindingObserver {
+  late bool _fullScreen = widget.fullScreen;
   late _For _for = widget.tasks.isNotEmpty ? _For.task : (widget.habits.isNotEmpty ? _For.habit : _For.text);
   int? _taskId;
   int? _habitId;
@@ -194,9 +211,24 @@ class _AlertFormState extends State<_AlertForm> {
   DateTime? _at;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _text.dispose();
     super.dispose();
+  }
+
+  /// Back from the full screen settings page ("Allow"): check again.
+  @override
+  Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
+    if (state != AppLifecycleState.resumed || _fullScreen) return;
+    final p = await widget.bridge.permissions();
+    if (mounted) setState(() => _fullScreen = p.fullScreen);
   }
 
   Future<void> _save() async {
@@ -295,6 +327,20 @@ class _AlertFormState extends State<_AlertForm> {
                   : 'Rings with the alert sound until you answer. Skipped if it is already done by then.',
               style: context.type.bodySmall,
             ),
+            if (!_fullScreen)
+              Row(
+                children: [
+                  Icon(Icons.fullscreen_exit_rounded, size: 18, color: context.ew.warn),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Full screen is off, so it rings as a banner.',
+                      style: context.type.bodySmall?.copyWith(color: context.ew.warn),
+                    ),
+                  ),
+                  TextButton(onPressed: widget.bridge.openFullScreen, child: const Text('Allow')),
+                ],
+              ),
             const SizedBox(height: 16),
             Align(
               alignment: Alignment.centerRight,

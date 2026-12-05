@@ -168,6 +168,18 @@ class AppController extends ChangeNotifier with WidgetsBindingObserver {
     await update({key: on ? '1' : '0'});
   }
 
+  /// Saves keys only Flutter reads (what was celebrated, tips seen) without waking the
+  /// counter service, alarms and widget the way [update] does. Best effort.
+  Future<void> remember(Map<String, String> values) async {
+    settings = settings.merge(values);
+    notifyListeners();
+    try {
+      await settingsRepo.setLocal(values);
+    } catch (_) {
+      // Database closed for a restore: shown again next time at worst.
+    }
+  }
+
   /// Re-read everything after a backup import replaced the database file.
   Future<void> reopenAfterImport() async {
     await database.open();

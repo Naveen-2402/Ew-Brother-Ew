@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Task reminder card: brinjal with a haldi stripe down the left edge. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@color/haldi" />
+            <corners android:radius="16dp" />
+        </shape>
+    </item>
+    <item android:left="5dp">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/brinjal" />
+            <corners android:bottomLeftRadius="4dp" android:bottomRightRadius="16dp"
+                android:topLeftRadius="4dp" android:topRightRadius="16dp" />
+        </shape>
+    </item>
+</layer-list>

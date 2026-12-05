@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Designed notifications (notify/NotifCards.kt): habit reminder card, brinjal fading to surface. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="315" android:endColor="@color/surface" android:startColor="@color/brinjal" />
+    <stroke android:width="1dp" android:color="@color/pista_frame" />
+    <corners android:radius="16dp" />
+</shape>

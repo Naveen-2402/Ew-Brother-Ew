@@ -210,7 +210,7 @@ class Store(context: Context) {
     /**
      * [target] = times per day (1 = a plain yes/no habit), [count] = times done today.
      * Reminders: one at [reminder] when [every] is 0, otherwise every [every] minutes
-     * from [reminder] to [until].
+     * from [reminder] to [until]. [why]: why it matters, in the user's words (or null).
      */
     data class HabitItem(
         val id: Long,
@@ -221,20 +221,25 @@ class Store(context: Context) {
         val count: Int = 0,
         val every: Int = 0,
         val until: String? = null,
+        val why: String? = null,
     ) {
         val multi: Boolean get() = target > 1
     }
 
-    /** Habits due on [day]: a habit is left out on the weekdays it isn't set for. */
+    /**
+     * Habits due on [day]: a habit is left out on the weekdays it isn't set for and on paused
+     * days. Today, the widget, reminders, the evening check and notification ticks all use this.
+     */
     fun habitsToday(day: String): List<HabitItem> {
         val out = ArrayList<HabitItem>()
         db.rawQuery(
             "SELECT h.id, h.name, COALESCE(l.done, 0), h.reminder_time, h.target, COALESCE(l.count, 0), " +
-                "h.remind_every, h.remind_until FROM habits h " +
+                "h.remind_every, h.remind_until, h.why FROM habits h " +
                 "LEFT JOIN habit_logs l ON l.habit_id = h.id AND l.date = ? " +
                 "WHERE h.is_active = 1 AND (h.days & ${LogicalDay.weekBit(day)}) != 0 " +
+                "AND NOT EXISTS ($PAUSED_ON) " +
                 "ORDER BY h.position ASC, h.id ASC",
-            arrayOf(day),
+            arrayOf(day, day, day),
         ).use { c ->
             while (c.moveToNext()) {
                 out.add(
@@ -247,6 +252,7 @@ class Store(context: Context) {
                         count = c.getInt(5),
                         every = c.getInt(6),
                         until = if (c.isNull(7)) null else c.getString(7),
+                        why = if (c.isNull(8)) null else c.getString(8),
                     )
                 )
             }
@@ -296,6 +302,7 @@ class Store(context: Context) {
     /**
      * [every] > 0 with [until] ("HH:mm"): reminded every [every] minutes until then.
      * [startDay]: scheduled for later, no reminder before that day (null = already showing).
+     * [description], [link], [createdAt]: for the reminder card.
      */
     data class TaskReminder(
         val id: Long,
@@ -306,19 +313,22 @@ class Store(context: Context) {
         val every: Int = 0,
         val until: String? = null,
         val startDay: String? = null,
+        val description: String? = null,
+        val link: String? = null,
+        val createdAt: Long = 0,
     )
 
     private fun taskReminderAt(c: android.database.Cursor) = TaskReminder(
         c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4) == 1,
         c.getInt(5), if (c.isNull(6)) null else c.getString(6), if (c.isNull(7)) null else c.getString(7),
+        if (c.isNull(8)) null else c.getString(8), if (c.isNull(9)) null else c.getString(9), c.getLong(10),
     )
 
     /** Every task with a reminder: open ones, plus done repeat-daily ones (they come back tomorrow). */
     fun taskReminders(): List<TaskReminder> {
         val out = ArrayList<TaskReminder>()
         db.rawQuery(
-            "SELECT id, title, remind_at, repeat_daily, is_done, remind_every, remind_until, start_day FROM tasks " +
-                "WHERE remind_at IS NOT NULL AND (is_done = 0 OR repeat_daily = 1)",
+            "SELECT $TASK_REMINDER_COLUMNS FROM tasks WHERE remind_at IS NOT NULL AND (is_done = 0 OR repeat_daily = 1)",
             null,
         ).use { c ->
             while (c.moveToNext()) {
@@ -330,12 +340,55 @@ class Store(context: Context) {
 
     fun taskReminder(id: Long): TaskReminder? =
         db.rawQuery(
-            "SELECT id, title, remind_at, repeat_daily, is_done, remind_every, remind_until, start_day FROM tasks " +
-                "WHERE id = ? AND remind_at IS NOT NULL",
+            "SELECT $TASK_REMINDER_COLUMNS FROM tasks WHERE id = ? AND remind_at IS NOT NULL",
             arrayOf(id.toString()),
         ).use { c ->
             if (c.moveToFirst()) taskReminderAt(c) else null
         }
+
+    /**
+     * For a habit's reminder card: its last 7 days (oldest first, today last): [last7] done,
+     * [due7] due (not a rest or paused day); and its [streak] by the app's rules
+     * (HabitsRepository._streak): rest and paused days are skipped, today not done yet doesn't
+     * break it.
+     */
+    class HabitProgress(val last7: BooleanArray, val due7: BooleanArray, val streak: Int)
+
+    fun habitProgress(id: Long, today: String): HabitProgress {
+        val key = id.toString()
+        val days = db.rawQuery("SELECT days FROM habits WHERE id = ?", arrayOf(key))
+            .use { c -> if (c.moveToFirst()) c.getInt(0) else 127 }
+        val pauses = ArrayList<Pair<String, String?>>()
+        db.rawQuery("SELECT from_day, to_day FROM habit_pauses WHERE habit_id = ?", arrayOf(key)).use { c ->
+            while (c.moveToNext()) pauses += c.getString(0) to (if (c.isNull(1)) null else c.getString(1))
+        }
+        val done = HashSet<String>()
+        db.rawQuery(
+            "SELECT date FROM habit_logs WHERE habit_id = ? AND done = 1 AND date >= ?",
+            arrayOf(key, LogicalDay.minusDays(today, 400)),
+        ).use { c ->
+            while (c.moveToNext()) done += c.getString(0)
+        }
+        fun due(d: String) = (days and LogicalDay.weekBit(d)) != 0 &&
+            pauses.none { (from, to) -> from <= d && (to == null || d <= to) }
+        var streak = 0
+        var d = today
+        for (i in 0 until 400) {
+            if (d in done) streak++ else if (d != today && due(d)) break
+            d = LogicalDay.minusDays(d, 1)
+        }
+        val week = List(7) { LogicalDay.minusDays(today, 6 - it) }
+        return HabitProgress(BooleanArray(7) { week[it] in done }, BooleanArray(7) { due(week[it]) }, streak)
+    }
+
+    /** A task's link (Copy link on its reminder card), or null. */
+    fun taskLink(id: Long): String? =
+        db.rawQuery("SELECT link FROM tasks WHERE id = ?", arrayOf(id.toString()))
+            .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+
+    /** Reels (both apps) per day for the 7 days ending [today], oldest first. */
+    fun reelsLast7(today: String): IntArray =
+        IntArray(7) { i -> dailyCounts(LogicalDay.minusDays(today, 6 - i)).values.sumOf { it[0] } }
 
     fun habitDoneCountBetween(fromDay: String, toDay: String): Int =
         db.rawQuery(
@@ -347,8 +400,8 @@ class Store(context: Context) {
 
     /**
      * [title]: the task's title, the habit's name or the alert's text; null when its task or
-     * habit no longer exists. [done]: that task is done, or that habit is fully done on the day
-     * asked for (always false for a text alert).
+     * habit no longer exists. [done]: that task is done, or that habit is fully done or paused
+     * on the day asked for (always false for a text alert). Either way it isn't rung.
      */
     data class AlertItem(val id: Long, val taskId: Long?, val habitId: Long?, val title: String?, val done: Boolean) {
         val forItem: Boolean get() = taskId != null || habitId != null
@@ -358,10 +411,10 @@ class Store(context: Context) {
         db.rawQuery(
             "SELECT a.task_id, a.habit_id, COALESCE(t.title, h.name, a.text), " +
                 "CASE WHEN a.task_id IS NOT NULL THEN COALESCE(t.is_done, 0) " +
-                "WHEN a.habit_id IS NOT NULL THEN COALESCE(l.done, 0) ELSE 0 END " +
+                "WHEN a.habit_id IS NOT NULL THEN (COALESCE(l.done, 0) = 1 OR EXISTS ($PAUSED_ON)) ELSE 0 END " +
                 "FROM alerts a LEFT JOIN tasks t ON t.id = a.task_id LEFT JOIN habits h ON h.id = a.habit_id " +
                 "LEFT JOIN habit_logs l ON l.habit_id = a.habit_id AND l.date = ? WHERE a.id = ?",
-            arrayOf(today, id.toString()),
+            arrayOf(today, today, today, id.toString()),
         ).use { c ->
             if (!c.moveToFirst()) {
                 null
@@ -426,6 +479,14 @@ class Store(context: Context) {
     companion object {
         /** SQL: the task's day has come (one "?" = today's day key). Same rule as TasksRepository. */
         private const val STARTED = "(start_day IS NULL OR start_day <= ?)"
+
+        /** Column order read by [taskReminderAt]. */
+        private const val TASK_REMINDER_COLUMNS = "id, title, remind_at, repeat_daily, is_done, remind_every, " +
+            "remind_until, start_day, description, link, created_at"
+
+        /** SQL: habit `h` is paused on the day (two "?" = that day key). Same rule as Dart HabitPause.covers. */
+        private const val PAUSED_ON = "SELECT 1 FROM habit_pauses p WHERE p.habit_id = h.id " +
+            "AND p.from_day <= ? AND (p.to_day IS NULL OR p.to_day >= ?)"
 
         /** Single background thread for writes from the accessibility service. */
         private val io: ExecutorService = Executors.newSingleThreadExecutor()

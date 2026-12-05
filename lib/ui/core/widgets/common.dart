@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme.dart';
+import 'celebrate.dart';
 
 /// Section title used on every screen: plain sentence case, no eyebrow labels.
 class SectionTitle extends StatelessWidget {
@@ -71,17 +72,23 @@ class CheckDot extends StatelessWidget {
         onTap: onTap,
         radius: 24,
         child: Center(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-            width: 26,
-            height: 26,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: done ? accent : Colors.transparent,
-              border: Border.all(color: done ? accent : c.muted, width: 2),
+          child: TickPop(
+            level: done ? 1 : 0,
+            done: done,
+            radius: 13,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              width: 26,
+              height: 26,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: done ? accent : Colors.transparent,
+                border: Border.all(color: done ? accent : c.muted, width: 2),
+              ),
+              child: done ? DrawnCheck(color: c.onAccent, size: 18) : null,
             ),
-            child: done ? Icon(Icons.check_rounded, size: 18, color: c.onAccent) : null,
           ),
         ),
       ),

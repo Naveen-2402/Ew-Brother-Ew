@@ -27,5 +27,21 @@ class SettingsKeys {
   static const eveningTime = 'evening_time';
   static const weeklyOn = 'weekly_on';
   static const theme = 'theme';
+  static const designedNotifs = 'designed_notifs';
   static const extraReelIds = 'extra_reel_ids';
+
+  // Flutter only: the native side never reads these.
+  static const celebrationsOn = 'celebrations_on';
+
+  /// Written with AppController.remember (no native reload): what was already celebrated, and
+  /// one-time tips.
+  static const celebratedDay = 'celebrated_day';
+  static const celebratedMilestones = 'celebrated_milestones';
+  static const tipWhySeen = 'tip_why_seen';
+
+  /// The habit picked on the Sunday review to focus on (its id), pinned on Today.
+  static const focusHabit = 'focus_habit';
+
+  /// The last day the Monday / 1st-of-the-month line on Today was closed.
+  static const freshStartSeen = 'fresh_start_seen';
 }

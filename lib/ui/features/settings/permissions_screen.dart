@@ -90,7 +90,7 @@ class PermissionsScreen extends StatelessWidget {
                         : ('Unrestricted', 'Optimized'),
                     onPick: (unrestricted) => b.openBattery(unrestricted: unrestricted),
                   ),
-                  ..._extras(context, family, b.openAutostart, b.openAppDetails),
+                  ..._extras(context, family, b.openAutostart, b.openOtherPermissions, b.openAppDetails),
                 ],
               );
             },
@@ -109,6 +109,7 @@ class PermissionsScreen extends StatelessWidget {
     BuildContext context,
     String family,
     VoidCallback openAutostart,
+    VoidCallback openOtherPermissions,
     VoidCallback openAppDetails,
   ) {
     const lockRecents = _Step(
@@ -124,11 +125,14 @@ class PermissionsScreen extends StatelessWidget {
             action: 'Open',
             onAction: openAutostart,
           ),
+          // HyperOS turns "full screen notifications" off by itself; with these two the alert
+          // screen still opens over the lock screen.
           _Step(
-            title: 'Pop-up windows in background',
-            body: 'App info, Other permissions, allow "Display pop-up windows while running in the background".',
-            action: 'App info',
-            onAction: openAppDetails,
+            title: 'Lock screen and pop-ups',
+            body: 'Allow "Show on Lock screen" and "Display pop-up windows while running in the background", '
+                'so alerts open full screen even when the phone turns full screen off.',
+            action: 'Open',
+            onAction: openOtherPermissions,
           ),
           lockRecents,
         ],

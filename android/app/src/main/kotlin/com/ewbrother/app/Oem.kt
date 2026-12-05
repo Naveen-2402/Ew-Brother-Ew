@@ -51,6 +51,23 @@ object Oem {
         else -> emptyList()
     }
 
+    /**
+     * Xiaomi's per-app "Other permissions" page ("Show on Lock screen", "Display pop-up windows
+     * while running in the background"), which alerts need to open their screen when HyperOS has
+     * turned full screen notifications off. The class differs between MIUI and HyperOS versions.
+     */
+    fun otherPermissionPages(packageName: String): List<Intent> = when (family) {
+        XIAOMI -> listOf(
+            "com.miui.permcenter.permissions.PermissionsEditorActivity",
+            "com.miui.permcenter.permissions.AppPermissionsEditorActivity",
+        ).map {
+            page("com.miui.securitycenter", it)
+                .setAction("miui.intent.action.APP_PERM_EDITOR")
+                .putExtra("extra_pkgname", packageName)
+        }
+        else -> emptyList()
+    }
+
     /** The maker's own per-app battery page, if it has one apps can open. */
     fun batteryPages(packageName: String, label: String): List<Intent> = when (family) {
         XIAOMI -> listOf(

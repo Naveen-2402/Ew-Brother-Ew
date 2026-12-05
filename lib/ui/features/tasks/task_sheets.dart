@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/format.dart';
@@ -19,14 +20,16 @@ Future<void> showQuickAddTask(BuildContext context) {
     builder: (ctx) => _TaskForm(
       title: 'New task',
       submitLabel: 'Add task',
-      onSubmit: (title, repeat, top, remindAt, again, startDay) async {
+      onSubmit: (f) async {
         final starred = await repo.add(
-          title,
-          repeatDaily: repeat,
-          top: top,
-          remindAt: remindAt,
-          repeat: again,
-          startDay: startDay,
+          f.title,
+          repeatDaily: f.repeat,
+          top: f.top,
+          remindAt: f.remindAt,
+          repeat: f.again,
+          startDay: f.startDay,
+          description: f.description,
+          link: f.link,
         );
         if (!starred && context.mounted) showSnack(context, 'Only 3 can be starred. Added without a star.');
       },
@@ -34,7 +37,7 @@ Future<void> showQuickAddTask(BuildContext context) {
   );
 }
 
-/// Edit title, repeat, schedule, star and reminder; delete.
+/// Edit title, description, link, repeat, schedule, star and reminder; delete.
 Future<void> showTaskEditor(BuildContext context, Task task) {
   final repo = context.read<TasksRepository>();
   return showModalBottomSheet<void>(
@@ -44,10 +47,19 @@ Future<void> showTaskEditor(BuildContext context, Task task) {
       title: 'Edit task',
       submitLabel: 'Save',
       initial: task,
-      onSubmit: (title, repeat, top, remindAt, again, startDay) async {
-        await repo.edit(task.id, title: title, repeatDaily: repeat, remindAt: remindAt, repeat: again, startDay: startDay);
-        if (top != task.isTop3) {
-          final ok = await repo.setTop(task.id, top);
+      onSubmit: (f) async {
+        await repo.edit(
+          task.id,
+          title: f.title,
+          repeatDaily: f.repeat,
+          remindAt: f.remindAt,
+          repeat: f.again,
+          startDay: f.startDay,
+          description: f.description,
+          link: f.link,
+        );
+        if (f.top != task.isTop3) {
+          final ok = await repo.setTop(task.id, f.top);
           if (!ok && context.mounted) showSnack(context, 'Only 3 can be starred. Unstar one first.');
         }
       },
@@ -91,6 +103,19 @@ Future<DateTime?> pickTaskReminder(BuildContext context, {DateTime? initial, req
 
 enum _RemindMode { off, once, range }
 
+/// What the form saves. [startDay]: "Schedule for later" day key, or null to show it now.
+/// [description] and [link]: as typed; the repository trims them and stores empty as none.
+typedef _TaskFields = ({
+  String title,
+  bool repeat,
+  bool top,
+  DateTime? remindAt,
+  TaskRepeat? again,
+  String? startDay,
+  String? description,
+  String? link,
+});
+
 class _TaskForm extends StatefulWidget {
   const _TaskForm({
     required this.title,
@@ -103,15 +128,7 @@ class _TaskForm extends StatefulWidget {
   final String title;
   final String submitLabel;
   final Task? initial;
-  /// [startDay]: "Schedule for later" day key, or null to show it now.
-  final Future<void> Function(
-    String title,
-    bool repeat,
-    bool top,
-    DateTime? remindAt,
-    TaskRepeat? again,
-    String? startDay,
-  ) onSubmit;
+  final Future<void> Function(_TaskFields fields) onSubmit;
   final Future<void> Function()? onDelete;
 
   @override
@@ -119,7 +136,17 @@ class _TaskForm extends StatefulWidget {
 }
 
 class _TaskFormState extends State<_TaskForm> {
+  static const _maxNotes = 500;
+  static const _maxLink = 2000;
+
   late final _text = TextEditingController(text: widget.initial?.title ?? '');
+  // Description and link: hidden behind "+ Description" / "+ Link" until given.
+  late final _notes = TextEditingController(text: widget.initial?.description ?? '');
+  late final _link = TextEditingController(text: widget.initial?.link ?? '');
+  late bool _notesOn = widget.initial?.description != null;
+  late bool _linkOn = widget.initial?.link != null;
+  final _notesFocus = FocusNode();
+  final _linkFocus = FocusNode();
   late bool _repeat = widget.initial?.repeatDaily ?? false;
   // "Schedule for later": off by default. On: shows from [_day] (always after today).
   late bool _later = widget.initial?.scheduledAfter(_today) ?? false;
@@ -169,12 +196,46 @@ class _TaskFormState extends State<_TaskForm> {
   @override
   void dispose() {
     _text.dispose();
+    _notes.dispose();
+    _link.dispose();
+    _notesFocus.dispose();
+    _linkFocus.dispose();
     super.dispose();
+  }
+
+  /// A chip opened a field: show it, then type into it.
+  void _open(VoidCallback show, FocusNode focus) {
+    setState(show);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) focus.requestFocus();
+    });
+  }
+
+  /// Paste button: the first web address in the copied text (shared text often has a title
+  /// before it), or all of it.
+  Future<void> _pasteLink() async {
+    final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (text.isEmpty) {
+      showSnack(context, 'Nothing copied yet.');
+      return;
+    }
+    // A sentence's full stop or comma right after the address isn't part of it.
+    final found = RegExp(r'https?://\S+').firstMatch(text)?.group(0)?.replaceFirst(RegExp(r'[.,;:!?]+$'), '');
+    final url = found ?? text;
+    _link.text = url;
+    _link.selection = TextSelection.collapsed(offset: url.length);
   }
 
   Future<void> _submit() async {
     final t = _text.text.trim();
     if (t.isEmpty) return;
+    var link = _linkOn ? _link.text.trim() : '';
+    if (link.contains(RegExp(r'\s'))) {
+      showSnack(context, 'A link has no spaces. Check the link.');
+      return;
+    }
+    if (link.isNotEmpty && !link.contains('://')) link = 'https://$link';
     final range = _mode == _RemindMode.range;
     if (range && !_rangeValid) {
       showSnack(context, 'The reminder range has to end after it starts.');
@@ -198,11 +259,21 @@ class _TaskFormState extends State<_TaskForm> {
       }
     }
     Navigator.of(context).pop();
-    await switch (_mode) {
-      _RemindMode.off => widget.onSubmit(t, _repeat, _top, null, null, startDay),
-      _RemindMode.once => widget.onSubmit(t, _repeat, _top, _remindAt, null, startDay),
-      _RemindMode.range => widget.onSubmit(t, _repeat, _top, _rangeStart, TaskRepeat(_every, _until), startDay),
+    final (DateTime? remindAt, TaskRepeat? again) = switch (_mode) {
+      _RemindMode.off => (null, null),
+      _RemindMode.once => (_remindAt, null),
+      _RemindMode.range => (_rangeStart, TaskRepeat(_every, _until)),
     };
+    await widget.onSubmit((
+      title: t,
+      repeat: _repeat,
+      top: _top,
+      remindAt: remindAt,
+      again: again,
+      startDay: startDay,
+      description: _notesOn ? _notes.text : null,
+      link: link,
+    ));
   }
 
   /// "Schedule for later" date: tomorrow to a year ahead (today and earlier can't be picked).
@@ -255,6 +326,96 @@ class _TaskFormState extends State<_TaskForm> {
               onSubmitted: (_) => _submit(),
               maxLength: maxTitleLength,
               decoration: const InputDecoration(hintText: 'What needs doing?', counterText: ''),
+            ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_notesOn)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: TextField(
+                        controller: _notes,
+                        focusNode: _notesFocus,
+                        textCapitalization: TextCapitalization.sentences,
+                        minLines: 2,
+                        maxLines: 5,
+                        maxLength: _maxNotes,
+                        decoration: InputDecoration(
+                          hintText: 'Description',
+                          counterText: '',
+                          prefixIcon: const Icon(Icons.notes_rounded),
+                          suffixIcon: IconButton(
+                            tooltip: 'Remove description',
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: () => setState(() {
+                              _notesOn = false;
+                              _notes.clear();
+                            }),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_linkOn)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: TextField(
+                        controller: _link,
+                        focusNode: _linkFocus,
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        maxLength: _maxLink,
+                        decoration: InputDecoration(
+                          hintText: 'Paste or type a link',
+                          counterText: '',
+                          prefixIcon: const Icon(Icons.link_rounded),
+                          suffixIcon: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Paste',
+                                icon: const Icon(Icons.content_paste_rounded),
+                                onPressed: _pasteLink,
+                              ),
+                              IconButton(
+                                tooltip: 'Remove link',
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: () => setState(() {
+                                  _linkOn = false;
+                                  _link.clear();
+                                }),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (!_notesOn || !_linkOn)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Wrap(
+                        spacing: 8,
+                        children: [
+                          if (!_notesOn)
+                            ActionChip(
+                              avatar: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Description'),
+                              onPressed: () => _open(() => _notesOn = true, _notesFocus),
+                            ),
+                          if (!_linkOn)
+                            ActionChip(
+                              avatar: const Icon(Icons.add_rounded, size: 18),
+                              label: const Text('Link'),
+                              onPressed: () => _open(() => _linkOn = true, _linkFocus),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
             ),
             const SizedBox(height: 8),
             SwitchListTile(

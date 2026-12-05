@@ -95,7 +95,7 @@ class _PlayScreenState extends State<PlayScreen> {
               color: c.shorts,
               title: 'Ice Slide',
               body: 'Slide on ice and stop on the flag. The obvious move is never the answer.',
-              stat: _endlessStat(_ice),
+              progress: _ice,
               onTap: () => _open(const IceSlideScreen()),
             ),
           ),
@@ -106,7 +106,7 @@ class _PlayScreenState extends State<PlayScreen> {
               color: c.good,
               title: 'Jugs',
               body: 'Measure an exact amount with jugs that have no markings.',
-              stat: _endlessStat(_jugs),
+              progress: _jugs,
               onTap: () => _open(const JugsScreen()),
             ),
           ),
@@ -117,7 +117,7 @@ class _PlayScreenState extends State<PlayScreen> {
               color: c.warn,
               title: 'Towers',
               body: 'Pure logic: place the towers so each edge sees the right number. One answer, no guessing.',
-              stat: _endlessStat(_towers),
+              progress: _towers,
               onTap: () => _open(const TowersScreen()),
             ),
           ),
@@ -128,7 +128,7 @@ class _PlayScreenState extends State<PlayScreen> {
               color: c.insta,
               title: 'Make the Number',
               body: 'Combine every number with + − × ÷ to hit the target exactly.',
-              stat: _endlessStat(_make),
+              progress: _make,
               onTap: () => _open(const MakeNumberScreen()),
             ),
           ),
@@ -139,7 +139,7 @@ class _PlayScreenState extends State<PlayScreen> {
               color: c.shorts,
               title: 'Twin Walkers',
               body: 'One swipe moves two orbs, one of them mirrored. Use the walls to line them up.',
-              stat: _endlessStat(_twin),
+              progress: _twin,
               onTap: () => _open(const TwinWalkersScreen()),
             ),
           ),
@@ -151,7 +151,7 @@ class _PlayScreenState extends State<PlayScreen> {
               color: c.warn,
               title: 'Math Sprint',
               body: '60 seconds of mental maths per level. Each level a little harder.',
-              stat: _endlessStat(_sprint),
+              progress: _sprint,
               onTap: () => _open(const MathSprintScreen()),
             ),
           ),
@@ -162,7 +162,7 @@ class _PlayScreenState extends State<PlayScreen> {
               color: c.shorts,
               title: 'What comes next',
               body: 'Spot the pattern in number series, level after level.',
-              stat: _endlessStat(_series),
+              progress: _series,
               onTap: () => _open(const SeriesScreen()),
             ),
           ),
@@ -182,9 +182,6 @@ class _PlayScreenState extends State<PlayScreen> {
     );
   }
 }
-
-String _endlessStat(LevelProgress p) =>
-    p.solvedCount == 0 ? 'Start at level 1' : 'Continue at level ${p.unlocked}  ·  ${p.totalStars} ★';
 
 class _Section extends StatelessWidget {
   const _Section(this.title);
@@ -215,16 +212,34 @@ class _GameCard extends StatelessWidget {
     required this.color,
     required this.title,
     required this.body,
-    required this.stat,
     required this.onTap,
-  });
+    this.progress,
+    this.stat,
+  }) : assert((progress == null) != (stat == null));
 
   final IconData icon;
   final Color color;
   final String title;
   final String body;
-  final String stat;
   final VoidCallback onTap;
+
+  /// Endless games: "Continue at level 12 · 30" and a star icon. Others: [stat].
+  final LevelProgress? progress;
+  final String? stat;
+
+  Widget _statLine(TextStyle style) {
+    final p = progress;
+    if (p == null) return Text(stat!, style: style);
+    if (p.solvedCount == 0) return Text('Start at level 1', style: style);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: Text('Continue at level ${p.unlocked}  ·  ${p.totalStars}', style: style)),
+        const SizedBox(width: 3),
+        Icon(Icons.star_rounded, size: 15, color: color),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -259,7 +274,7 @@ class _GameCard extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(body, style: context.type.bodySmall),
                       const SizedBox(height: 8),
-                      Text(stat, style: ewText(13, 700, color: color)),
+                      _statLine(ewText(13, 700, color: color)),
                     ],
                   ),
                 ),

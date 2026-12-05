@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
@@ -38,6 +39,7 @@ class AlertActivity : Activity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
         }
         setContentView(R.layout.alert_activity)
+        keepPaddingClearOfBars(findViewById(R.id.alert_root))
         // The app's font, as on the widget.
         findViewById<TextView>(R.id.alert_time).typeface = TodayWidget.font(this, 700, 82)
         findViewById<TextView>(R.id.alert_title).typeface = TodayWidget.font(this, 760, 90)
@@ -59,6 +61,33 @@ class AlertActivity : Activity() {
         }
         current = WeakReference(this)
         show(AlertService.Ring.from(intent))
+    }
+
+    /**
+     * Edge to edge (always on Android 15+): the layout's own padding plus the status bar, the
+     * navigation bar and any cutout, so the bottom buttons keep their space above the gesture bar.
+     * Where the window isn't edge to edge, the insets arrive as 0 and only the padding is used.
+     */
+    private fun keepPaddingClearOfBars(root: View) {
+        val l = root.paddingLeft
+        val t = root.paddingTop
+        val r = root.paddingRight
+        val b = root.paddingBottom
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                v.setPadding(l + bars.left, t + bars.top, r + bars.right, b + bars.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                v.setPadding(
+                    l + insets.systemWindowInsetLeft,
+                    t + insets.systemWindowInsetTop,
+                    r + insets.systemWindowInsetRight,
+                    b + insets.systemWindowInsetBottom,
+                )
+            }
+            insets
+        }
     }
 
     override fun onDestroy() {

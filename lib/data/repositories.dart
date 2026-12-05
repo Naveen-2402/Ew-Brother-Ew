@@ -27,15 +27,26 @@ class SettingsRepository {
   }
 
   Future<void> set(Map<String, String> values) async {
+    await setLocal(values);
+    await _bridge.settingsChanged();
+  }
+
+  /// Like [set], without telling the native side: for keys only Flutter reads.
+  Future<void> setLocal(Map<String, String> values) async {
     final batch = _db.db.batch();
     values.forEach((k, v) {
       batch.insert('settings', {'key': k, 'value': v}, conflictAlgorithm: ConflictAlgorithm.replace);
     });
     await batch.commit(noResult: true);
-    await _bridge.settingsChanged();
   }
 
   static String encodeList(List<String> list) => jsonEncode(list);
+}
+
+/// Typed text, trimmed; empty is stored as none.
+String? _orNull(String? v) {
+  final t = v?.trim() ?? '';
+  return t.isEmpty ? null : t;
 }
 
 // ============================================================================ reels
@@ -130,6 +141,54 @@ class TasksRepository {
     );
   }
 
+  /// Repeat-daily tasks in [ids]: how many days in a row each was done, counting back from
+  /// yesterday (today is still open). Only runs of 2 days or more are returned.
+  Future<Map<int, int>> dailyRuns(List<int> ids, String today, int resetHour) async {
+    if (ids.isEmpty) return const {};
+    final since = LogicalDay.startOf(LogicalDay.minusDays(today, 366), resetHour);
+    final rows = await _db.db.rawQuery(
+      'SELECT task_id, done_at FROM task_log WHERE done_at >= ? AND task_id IN (${List.filled(ids.length, '?').join(', ')})',
+      [since.millisecondsSinceEpoch, ...ids],
+    );
+    final done = <int, Set<String>>{};
+    for (final r in rows) {
+      final day = LogicalDay.keyFor(DateTime.fromMillisecondsSinceEpoch(r['done_at'] as int), resetHour);
+      (done[r['task_id'] as int] ??= {}).add(day);
+    }
+    final runs = <int, int>{};
+    done.forEach((id, days) {
+      var n = 0;
+      while (days.contains(LogicalDay.minusDays(today, n + 1))) {
+        n++;
+      }
+      if (n >= 2) runs[id] = n;
+    });
+    return runs;
+  }
+
+  /// Old-task review: tasks set aside for today ("Not now", or put on today's list), as
+  /// "yyyy-MM-dd:3,8". Written straight to the settings table, like game scores, so it doesn't
+  /// wake the counter service; another day's value means none.
+  static const _reviewSkipKey = 'task_review_skip';
+
+  Future<Set<int>> reviewSkipped(String today) async {
+    final rows = await _db.db.query('settings', columns: ['value'], where: 'key = ?', whereArgs: [_reviewSkipKey]);
+    final v = rows.isEmpty ? '' : (rows.first['value'] as String? ?? '');
+    final parts = v.split(':');
+    if (parts.length != 2 || parts.first != today) return {};
+    return {for (final id in parts.last.split(',')) ?int.tryParse(id)};
+  }
+
+  Future<void> skipReview(int id, String today) async {
+    final ids = {...await reviewSkipped(today), id};
+    await _db.db.insert(
+      'settings',
+      {'key': _reviewSkipKey, 'value': '$today:${ids.join(',')}'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    _signal.bump(); // Today's review card recounts; nothing native to tell
+  }
+
   /// Returns false if a star was requested but 3 tasks are already starred
   /// (the task is still added, unstarred). [startDay]: "Schedule for later" day key, or null.
   Future<bool> add(
@@ -139,6 +198,8 @@ class TasksRepository {
     DateTime? remindAt,
     TaskRepeat? repeat,
     String? startDay,
+    String? description,
+    String? link,
   }) async {
     final t = title.trim();
     if (t.isEmpty) return true;
@@ -157,6 +218,8 @@ class TasksRepository {
       'remind_at': remindAt?.millisecondsSinceEpoch,
       ...TaskRepeat.row(remindAt != null ? repeat : null),
       'start_day': startDay,
+      'description': _orNull(description),
+      'link': _orNull(link),
     });
     await _changed();
     return makeTop == top;
@@ -212,6 +275,8 @@ class TasksRepository {
     DateTime? remindAt,
     TaskRepeat? repeat,
     String? startDay,
+    String? description,
+    String? link,
   }) async {
     final t = title.trim();
     if (t.isEmpty) return;
@@ -223,10 +288,18 @@ class TasksRepository {
         'remind_at': remindAt?.millisecondsSinceEpoch,
         ...TaskRepeat.row(remindAt != null ? repeat : null),
         'start_day': startDay,
+        'description': _orNull(description),
+        'link': _orNull(link),
       },
       where: 'id = ?',
       whereArgs: [id],
     );
+    await _changed();
+  }
+
+  /// "Later" in the old-task review: it waits under Scheduled until [day] (stars are for today).
+  Future<void> setStartDay(int id, String day) async {
+    await _db.db.update('tasks', {'start_day': day, 'is_top3': 0}, where: 'id = ?', whereArgs: [id]);
     await _changed();
   }
 
@@ -267,7 +340,14 @@ class TaskRepeat {
 /// How often a habit is done and reminded. [reminder] is the single reminder time, or the
 /// start of the range when [every] > 0 (minutes) and [until] is set.
 class HabitPlan {
-  const HabitPlan({this.target = 1, this.reminder, this.every = 0, this.until, this.days = Habit.everyDay});
+  const HabitPlan({
+    this.target = 1,
+    this.reminder,
+    this.every = 0,
+    this.until,
+    this.days = Habit.everyDay,
+    this.why = '',
+  });
 
   final int target;
   final String? reminder;
@@ -277,6 +357,9 @@ class HabitPlan {
   /// Weekday bits ([Habit.days]); the editor never saves 0.
   final int days;
 
+  /// [Habit.why] as typed; trimmed, empty is stored as none.
+  final String why;
+
   bool get interval => reminder != null && every > 0 && until != null;
 
   Map<String, Object?> toRow() => {
@@ -285,6 +368,7 @@ class HabitPlan {
         'reminder_time': reminder,
         'remind_every': interval ? every : 0,
         'remind_until': interval ? until : null,
+        'why': _orNull(why),
       };
 }
 
@@ -300,9 +384,20 @@ class HabitsRepository {
     await _bridge.dataChanged();
   }
 
+  /// Every habit's pauses, oldest first.
+  Future<Map<int, List<HabitPause>>> _pauses() async {
+    final rows = await _db.db.query('habit_pauses', orderBy: 'from_day ASC, id ASC');
+    final out = <int, List<HabitPause>>{};
+    for (final r in rows) {
+      (out[r['habit_id'] as int] ??= []).add(HabitPause.fromRow(r));
+    }
+    return out;
+  }
+
   Future<List<HabitStatus>> statuses(String today) async {
+    final pauses = await _pauses();
     final habits = (await _db.db.query('habits', where: 'is_active = 1', orderBy: 'position ASC, id ASC'))
-        .map(Habit.fromRow)
+        .map((r) => Habit.fromRow(r, pauses: pauses[r['id'] as int] ?? const []))
         .toList();
     if (habits.isEmpty) return [];
     // 400 days is plenty for streaks and keeps the query small.
@@ -331,6 +426,9 @@ class HabitsRepository {
     final week = LogicalDay.lastDays(today, 7);
     final month = LogicalDay.lastDays(today, 30);
     final todayDate = LogicalDay.parse(today);
+    // This calendar week, Monday to Sunday.
+    final monday = LogicalDay.minusDays(today, todayDate.weekday - 1);
+    final thisWeek = [for (var i = 0; i < 7; i++) LogicalDay.minusDays(monday, -i)];
     final out = <HabitStatus>[];
     for (final h in habits) {
       final days = doneDays[h.id] ?? const <String>{};
@@ -341,6 +439,9 @@ class HabitsRepository {
           : todayDate.difference(DateTime(created.year, created.month, created.day)).inDays + 1;
       // Of those, the ones it was due (or done anyway), so rest days don't lower the rate.
       final counted = month.skip(30 - age.clamp(1, 30)).where((d) => h.dueOn(d) || days.contains(d));
+      // This week's due days, from the day it was made.
+      final made = created == null ? '' : LogicalDay.format(created);
+      final weekDue = thisWeek.where((d) => d.compareTo(made) >= 0 && h.dueOn(d)).toList();
       out.add(HabitStatus(
         habit: h,
         doneToday: days.contains(today),
@@ -354,9 +455,35 @@ class HabitsRepository {
         daysLast30: counted.length.clamp(1, 30),
         totalDone: totalDone[h.id] ?? 0,
         doneDays: days,
+        weekDone: weekDue.where(days.contains).length,
+        weekDue: weekDue.length,
+        weekLeft: weekDue.where((d) => d.compareTo(today) >= 0 && !days.contains(d)).length,
       ));
     }
     return out;
+  }
+
+  /// Pause [habitId] from [from] (today or later) to [to] (both included; null = until resumed).
+  /// [id]: the open pause being changed, else a new one.
+  Future<void> savePause(int habitId, {int? id, required String from, String? to}) async {
+    final row = {'habit_id': habitId, 'from_day': from, 'to_day': to};
+    if (id == null) {
+      await _db.db.insert('habit_pauses', row);
+    } else {
+      await _db.db.update('habit_pauses', row, where: 'id = ?', whereArgs: [id]);
+    }
+    await _changed();
+  }
+
+  /// Due again from [day] (today or tomorrow). A pause that hadn't started by then is dropped;
+  /// the paused days before it stay, so the streak keeps holding over them.
+  Future<void> resume(HabitPause p, String day) async {
+    if (p.from.compareTo(day) >= 0) {
+      await _db.db.delete('habit_pauses', where: 'id = ?', whereArgs: [p.id]);
+    } else {
+      await _db.db.update('habit_pauses', {'to_day': LogicalDay.minusDays(day, 1)}, where: 'id = ?', whereArgs: [p.id]);
+    }
+    await _changed();
   }
 
   /// Longest run of done days. Rest days in between neither break nor add to a run
@@ -464,6 +591,7 @@ class HabitsRepository {
     await _db.db.transaction((txn) async {
       await txn.delete('habit_logs', where: 'habit_id = ?', whereArgs: [id]);
       await txn.delete('alerts', where: 'habit_id = ?', whereArgs: [id]);
+      await txn.delete('habit_pauses', where: 'habit_id = ?', whereArgs: [id]);
       await txn.delete('habits', where: 'id = ?', whereArgs: [id]);
     });
     await _changed();
@@ -636,7 +764,7 @@ class DayRecord {
   final int habitsDone;
 
   /// Habits that existed and were due on that day (still active ones only; deleted habits
-  /// are gone; days use each habit's current weekdays).
+  /// are gone; days use each habit's current weekdays; paused days left out).
   final int habitsTotal;
   final int tasksDone;
 }
@@ -657,8 +785,9 @@ class HistoryRepository {
     final screen = await _usage.totals(days);
     final habitsDone = await _habits.doneCounts(days);
     final tasks = await _tasksDone(days, resetHour);
-    final habits = (await _db.db.query('habits', columns: ['created_at', 'days'], where: 'is_active = 1'))
-        .map((r) => (created: r['created_at'] as int, days: (r['days'] as int?) ?? Habit.everyDay))
+    final pauses = await _habits._pauses();
+    final habits = (await _db.db.query('habits', where: 'is_active = 1'))
+        .map((r) => Habit.fromRow(r, pauses: pauses[r['id'] as int] ?? const []))
         .toList();
     return [
       for (final d in days)
@@ -668,9 +797,8 @@ class HistoryRepository {
           screenSeconds: screen[d] ?? 0,
           habitsDone: habitsDone[d] ?? 0,
           habitsTotal: () {
-            final end = LogicalDay.startOf(d, resetHour).add(const Duration(days: 1)).millisecondsSinceEpoch;
-            final bit = LogicalDay.weekBit(d);
-            return habits.where((h) => h.created < end && (h.days & bit) != 0).length;
+            final end = LogicalDay.startOf(d, resetHour).add(const Duration(days: 1));
+            return habits.where((h) => (h.createdAt?.isBefore(end) ?? true) && h.dueOn(d)).length;
           }(),
           tasksDone: tasks[d] ?? 0,
         ),

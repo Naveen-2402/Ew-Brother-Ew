@@ -6,9 +6,10 @@ import '../../../domain/models.dart';
 import '../../core/habit_icons.dart';
 import '../../core/theme.dart';
 import 'habit_editor.dart';
+import 'pause_sheet.dart';
 
 /// Streaks and history for one habit: current and best streak, last 30 days, total,
-/// a five-week calendar and the reminder setup.
+/// a five-week calendar (paused days striped), the reminder setup, Pause and Edit.
 Future<void> showHabitDetail(BuildContext context, HabitStatus status, String today) {
   return showModalBottomSheet<void>(
     context: context,
@@ -38,6 +39,7 @@ class _HabitDetail extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.ew;
     final h = status.habit;
+    final paused = h.pausedOn(today) != null;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -73,6 +75,31 @@ class _HabitDetail extends StatelessWidget {
                 ),
               ],
             ),
+            if (h.why != null) ...[
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                decoration: BoxDecoration(
+                  color: c.surfaceHigh,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border(left: BorderSide(color: c.warn, width: 3)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.format_quote_rounded, size: 20, color: c.warn),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        h.why!,
+                        style: context.type.bodyLarge?.copyWith(fontStyle: FontStyle.italic, color: c.text),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             // Big streak figure, with best streak beside it.
             Row(
@@ -89,9 +116,16 @@ class _HabitDetail extends StatelessWidget {
                   style: ewText(56, 800, width: 78, height: 0.95, color: status.streak > 0 ? c.text : c.muted),
                 ),
                 const SizedBox(width: 8),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text('day streak', style: context.type.titleSmall),
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      paused ? 'day streak · paused' : 'day streak',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.type.titleSmall,
+                    ),
+                  ),
                 ),
                 const Spacer(),
                 Padding(
@@ -135,13 +169,24 @@ class _HabitDetail extends StatelessWidget {
             const SizedBox(height: 10),
             _Calendar(done: status.doneDays, today: today, habit: h),
             const SizedBox(height: 20),
-            Row(
+            OverflowBar(
+              alignment: MainAxisAlignment.end,
+              spacing: 8,
+              overflowSpacing: 8,
+              overflowAlignment: OverflowBarAlignment.end,
               children: [
-                const Spacer(),
                 OutlinedButton.icon(
                   onPressed: () {
                     Navigator.of(context).pop();
-                    if (outer.mounted) showHabitEditor(outer, habit: h);
+                    if (outer.mounted) showPauseSheet(outer, h, streak: status.streak);
+                  },
+                  icon: const Icon(Icons.pause_rounded, size: 18),
+                  label: Text(h.openPause(today) == null ? 'Pause' : 'Edit pause'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    if (outer.mounted) showHabitEditor(outer, habit: h, streak: status.streak);
                   },
                   icon: const Icon(Icons.edit_outlined, size: 18),
                   label: const Text('Edit habit'),
@@ -178,7 +223,8 @@ class _Fig extends StatelessWidget {
 }
 
 /// Five weeks, Monday first, ending with the current week. Done days filled, today outlined,
-/// rest days (not one of the habit's days) left unfilled so they don't read as missed.
+/// rest days (not one of the habit's days) left unfilled so they don't read as missed, paused
+/// days striped (coming ones too).
 class _Calendar extends StatelessWidget {
   const _Calendar({required this.done, required this.today, required this.habit});
 
@@ -193,6 +239,15 @@ class _Calendar extends StatelessWidget {
     // Sunday of this week is the last cell; 35 cells back from there.
     final lastCell = LogicalDay.minusDays(today, -(7 - t.weekday));
     final cells = LogicalDay.lastDays(lastCell, 35);
+    // Thin diagonal stripes, from a repeating gradient with hard stops.
+    final stripes = LinearGradient(
+      begin: Alignment.topLeft,
+      end: const Alignment(-0.75, -0.75),
+      colors: [c.warn.withValues(alpha: 0.35), c.warn.withValues(alpha: 0.35), Colors.transparent, Colors.transparent],
+      stops: const [0, 0.5, 0.5, 1],
+      tileMode: TileMode.repeated,
+    );
+    final anyPaused = cells.any((d) => !done.contains(d) && habit.pausedOn(d) != null);
     return Column(
       children: [
         Row(
@@ -213,16 +268,22 @@ class _Calendar extends StatelessWidget {
                   Expanded(
                     child: () {
                       final key = cells[w * 7 + i];
-                      final blank = key.compareTo(today) > 0 || !habit.dueOn(key); // future or rest day
+                      final blank = key.compareTo(today) > 0 || !habit.dueOn(key); // future, rest or paused
                       final isDone = done.contains(key);
                       final isToday = key == today;
+                      final striped = !isDone && habit.pausedOn(key) != null;
                       return Center(
                         child: Container(
                           width: 32,
                           height: 32,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: isDone ? c.good : (blank ? Colors.transparent : c.surfaceHigh.withValues(alpha: 0.6)),
+                            color: striped
+                                ? null
+                                : isDone
+                                    ? c.good
+                                    : (blank ? Colors.transparent : c.surfaceHigh.withValues(alpha: 0.6)),
+                            gradient: striped ? stripes : null,
                             borderRadius: BorderRadius.circular(10),
                             border: isToday ? Border.all(color: c.text, width: 1.5) : null,
                           ),
@@ -231,7 +292,7 @@ class _Calendar extends StatelessWidget {
                             style: ewText(
                               12,
                               isToday ? 700 : 520,
-                              color: isDone ? c.onAccent : (blank ? c.surfaceHigh : c.muted),
+                              color: isDone ? c.onAccent : (striped ? c.text : (blank ? c.surfaceHigh : c.muted)),
                             ),
                           ),
                         ),
@@ -240,6 +301,18 @@ class _Calendar extends StatelessWidget {
                   ),
               ],
             ),
+          ),
+        if (anyPaused)
+          Row(
+            children: [
+              Container(
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(gradient: stripes, borderRadius: BorderRadius.circular(5)),
+              ),
+              const SizedBox(width: 6),
+              Text("Paused: these days don't count", style: context.type.bodySmall),
+            ],
           ),
       ],
     );

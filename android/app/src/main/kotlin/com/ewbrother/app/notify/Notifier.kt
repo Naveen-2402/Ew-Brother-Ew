@@ -17,6 +17,7 @@ import com.ewbrother.app.R
 import com.ewbrother.app.data.Keys
 import com.ewbrother.app.data.LogicalDay
 import com.ewbrother.app.data.Store
+import com.ewbrother.app.overlay.OverlayStyle
 import com.ewbrother.app.service.EwAccessibilityService
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -58,6 +59,10 @@ object Notifier {
     /** [AlertService]'s own notification (alert ids start at 1, so it never meets ID_ALERT_BASE + id). */
     const val ID_ALERT_RINGING = ID_ALERT_BASE
     private const val REQ_TASK_DONE_BASE = 3_000_000
+    private const val REQ_TASK_COPY_BASE = 3_500_000
+
+    /** Activity request (Notifier.openApp uses 1, the widget 2 to 4). */
+    private const val REQ_OPEN_REVIEW = 5
 
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)!!
@@ -196,24 +201,30 @@ object Notifier {
             return
         }
         ensureChannels(ctx)
-        val style = Notification.InboxStyle()
-        tasks.forEach { style.addLine(it.title) }
+        val title = "Your top ${tasks.size} for today"
         val b = Notification.Builder(ctx, CH_REMIND)
             .setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle("Your top ${tasks.size} for today")
+            .setContentTitle(title)
             .setContentText(tasks.joinToString(", ") { it.title })
-            .setStyle(style)
             .setContentIntent(openApp(ctx))
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
-        tasks.forEachIndexed { i, t ->
-            b.addAction(
-                action(
-                    ctx,
-                    "Done: ${short(t.title, 14)}",
-                    broadcast(ctx, ActionReceiver.ACTION_TICK_TASK, 30 + i, t.id, ActionReceiver.SRC_MORNING),
-                )
+        val ticks = tasks.mapIndexed { i, t -> broadcast(ctx, ActionReceiver.ACTION_TICK_TASK, 30 + i, t.id, ActionReceiver.SRC_MORNING) }
+        if (NotifCards.on(store)) {
+            NotifCards.apply(
+                ctx, b,
+                NotifCards.Card(
+                    bg = R.drawable.notif_bg_sunrise,
+                    title = title,
+                    sub = pick(MORNING_LINES, today, 0),
+                    rows = tasks.mapIndexed { i, t -> NotifCards.Row(t.title, ticks[i]) },
+                ),
             )
+        } else {
+            val style = Notification.InboxStyle()
+            tasks.forEach { style.addLine(it.title) }
+            b.setStyle(style)
+            tasks.forEachIndexed { i, t -> b.addAction(action(ctx, "Done: ${short(t.title, 14)}", ticks[i])) }
         }
         nm(ctx).notify(ID_MORNING, b.build())
     }
@@ -230,24 +241,33 @@ object Notifier {
         }
         ensureChannels(ctx)
         fun line(h: Store.HabitItem) = if (h.multi) "${h.name} ${h.count}/${h.target}" else h.name
-        val style = Notification.InboxStyle()
-        left.forEach { style.addLine(line(it)) }
+        val title = if (left.size == 1) "1 habit left today" else "${left.size} habits left today"
         val b = Notification.Builder(ctx, CH_REMIND)
             .setSmallIcon(R.drawable.ic_notif)
-            .setContentTitle(if (left.size == 1) "1 habit left today" else "${left.size} habits left today")
+            .setContentTitle(title)
             .setContentText(left.joinToString(", ") { line(it) })
-            .setStyle(style)
             .setContentIntent(openApp(ctx))
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
-        left.take(3).forEachIndexed { i, h ->
-            b.addAction(
-                action(
-                    ctx,
-                    if (h.multi) "+1 ${short(h.name, 14)}" else "Done: ${short(h.name, 14)}",
-                    broadcast(ctx, ActionReceiver.ACTION_TICK_HABIT, 40 + i, h.id, ActionReceiver.SRC_EVENING),
-                )
+        val shown = left.take(3)
+        val ticks = shown.mapIndexed { i, h -> broadcast(ctx, ActionReceiver.ACTION_TICK_HABIT, 40 + i, h.id, ActionReceiver.SRC_EVENING) }
+        if (NotifCards.on(store)) {
+            NotifCards.apply(
+                ctx, b,
+                NotifCards.Card(
+                    bg = R.drawable.notif_bg_night,
+                    title = title,
+                    sub = pick(EVENING_LINES, store.today(), 0),
+                    rows = shown.mapIndexed { i, h -> NotifCards.Row(if (h.multi) "+1  ${line(h)}" else line(h), ticks[i]) },
+                ),
             )
+        } else {
+            val style = Notification.InboxStyle()
+            left.forEach { style.addLine(line(it)) }
+            b.setStyle(style)
+            shown.forEachIndexed { i, h ->
+                b.addAction(action(ctx, if (h.multi) "+1 ${short(h.name, 14)}" else "Done: ${short(h.name, 14)}", ticks[i]))
+            }
         }
         nm(ctx).notify(ID_EVENING, b.build())
     }
@@ -262,7 +282,8 @@ object Notifier {
     fun postHabit(ctx: Context, habitId: Long, fromAlarm: Boolean = true) {
         if (!canPost(ctx)) return
         val store = Store(ctx)
-        val h = store.habitsToday(store.today()).firstOrNull { it.id == habitId } ?: return
+        val today = store.today()
+        val h = store.habitsToday(today).firstOrNull { it.id == habitId } ?: return
         if (h.done) {
             nm(ctx).cancel(ID_HABIT_BASE + habitId.toInt())
             return
@@ -275,23 +296,46 @@ object Notifier {
         } else {
             "Tick it when it's done."
         }
-        val n = Notification.Builder(ctx, CH_ALERT)
+        val b = Notification.Builder(ctx, CH_ALERT)
             .setSmallIcon(R.drawable.ic_notif)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentTitle("Time for ${h.name}")
-            .setContentText(text)
+            .setContentText(h.why ?: text)
             .setContentIntent(openApp(ctx))
             .setAutoCancel(!h.multi)
             .setOnlyAlertOnce(!fromAlarm)
-            .addAction(
-                action(
-                    ctx,
-                    if (h.multi) "+1" else "Done",
-                    broadcast(ctx, ActionReceiver.ACTION_TICK_HABIT, 5000 + habitId.toInt(), h.id, ActionReceiver.SRC_HABIT),
-                )
+        // The button stays a normal action in both modes: it shows on the heads-up, the lock
+        // screen and watches, where a card's own views don't.
+        b.addAction(
+            action(
+                ctx,
+                if (h.multi) "+1" else "Done",
+                broadcast(ctx, ActionReceiver.ACTION_TICK_HABIT, 5000 + habitId.toInt(), h.id, ActionReceiver.SRC_HABIT),
             )
-            .build()
-        nm(ctx).notify(ID_HABIT_BASE + habitId.toInt(), n)
+        )
+        if (NotifCards.on(store)) {
+            val p = store.habitProgress(h.id, today)
+            val week = p.last7.count { it }
+            NotifCards.apply(
+                ctx, b,
+                NotifCards.Card(
+                    bg = R.drawable.notif_bg_card,
+                    title = "Time for ${h.name}",
+                    sub = h.why ?: pick(HABIT_LINES, today, h.id),
+                    facts = listOfNotNull(
+                        if (h.multi) "${h.count} of ${h.target} today" else null,
+                        if (p.streak > 0) "Streak ${p.streak}" else "Start a streak today",
+                        "$week of the last 7 days",
+                    ).joinToString(" · "),
+                    ring = if (h.multi) NotifCards.habitRing(ctx, h.count, h.target) else NotifCards.habitRing(ctx, week, 7),
+                    pic = NotifCards.dots(ctx, p, today),
+                ),
+            )
+        } else {
+            // The user's own reason first, when they wrote one.
+            b.setStyle(Notification.BigTextStyle().bigText(h.why?.let { "$it\n$text" } ?: text))
+        }
+        nm(ctx).notify(ID_HABIT_BASE + habitId.toInt(), b.build())
     }
 
     /** Count already covers the slots passed so far (e.g. 4 of 8 by the middle of the range). */
@@ -316,22 +360,55 @@ object Notifier {
         val t = store.taskReminder(taskId) ?: return
         if (t.done || (t.startDay != null && t.startDay > today)) return // done, or its day hasn't come
         ensureChannels(ctx)
-        val n = Notification.Builder(ctx, CH_ALERT)
+        val b = Notification.Builder(ctx, CH_ALERT)
             .setSmallIcon(R.drawable.ic_notif)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentTitle(t.title)
-            .setContentText(if (t.repeatDaily) "Daily task reminder" else "Task reminder")
+            .setContentText(t.description ?: if (t.repeatDaily) "Daily task reminder" else "Task reminder")
             .setContentIntent(openApp(ctx))
             .setAutoCancel(true)
-            .addAction(
-                action(
-                    ctx,
-                    "Done",
-                    broadcast(ctx, ActionReceiver.ACTION_TICK_TASK, REQ_TASK_DONE_BASE + taskId.toInt(), t.id, ActionReceiver.SRC_TASK),
-                )
+        b.addAction(
+            action(
+                ctx,
+                "Done",
+                broadcast(ctx, ActionReceiver.ACTION_TICK_TASK, REQ_TASK_DONE_BASE + taskId.toInt(), t.id, ActionReceiver.SRC_TASK),
             )
-            .build()
-        nm(ctx).notify(ID_TASK_BASE + taskId.toInt(), n)
+        )
+        if (NotifCards.on(store)) {
+            if (t.link != null) {
+                b.addAction(
+                    action(ctx, "Copy link", broadcast(ctx, ActionReceiver.ACTION_COPY_LINK, REQ_TASK_COPY_BASE + taskId.toInt(), t.id))
+                )
+            }
+            val open = if (t.repeatDaily) -1 else daysOpen(t, today, store.resetHour())
+            NotifCards.apply(
+                ctx, b,
+                NotifCards.Card(
+                    bg = R.drawable.notif_bg_task,
+                    title = t.title,
+                    sub = t.description ?: pick(TASK_LINES, today, t.id),
+                    facts = when (open) {
+                        -1 -> "Daily task"
+                        0 -> "Added today"
+                        1 -> "Added yesterday"
+                        else -> "Open $open days"
+                    },
+                ),
+            )
+        }
+        nm(ctx).notify(ID_TASK_BASE + taskId.toInt(), b.build())
+    }
+
+    /** Days a task has been on the list (the app's Task.daysOpen): from its added or scheduled day. */
+    private fun daysOpen(t: Store.TaskReminder, today: String, resetHour: Int): Int {
+        val added = LogicalDay.keyFor(t.createdAt, resetHour)
+        var day = if (t.startDay != null && t.startDay > added) t.startDay else added
+        var n = 0
+        while (day < today && n < 3650) {
+            day = LogicalDay.minusDays(day, -1)
+            n++
+        }
+        return n
     }
 
     fun cancel(ctx: Context, id: Int) = nm(ctx).cancel(id)
@@ -348,6 +425,7 @@ object Notifier {
         val today = store.today()
         store.rolloverTasks(LogicalDay.startOf(today, store.resetHour())) // a daily task starts open
         val a = store.alert(alertId, today) ?: return
+        NotifCards.on(store) // refreshes NotifCards.lastOn for alertNotification
         val title = a.title
         if (title == null || a.done) {
             store.deleteAlert(alertId)
@@ -375,9 +453,16 @@ object Notifier {
      * A ringing alert: Done (task or habit only), Snooze 10 min, Dismiss. Swiping it away snoozes,
      * so a stray swipe never loses an alert. Locked phone: [AlertActivity] full screen; phone in
      * use: a heads-up. [fresh]: a new alert (pops up); false: a quiet update. [backup]: rings by
-     * itself on the backup channel.
+     * itself on the backup channel. [own]: [AlertService]'s own notification, the only one
+     * Android colours all over (designed notifications).
      */
-    fun alertNotification(ctx: Context, r: AlertService.Ring, fresh: Boolean, backup: Boolean = false): Notification {
+    fun alertNotification(
+        ctx: Context,
+        r: AlertService.Ring,
+        fresh: Boolean,
+        backup: Boolean = false,
+        own: Boolean = false,
+    ): Notification {
         ensureChannels(ctx)
         val req = r.id.toInt()
         val screen = PendingIntent.getActivity(
@@ -396,6 +481,9 @@ object Notifier {
             .setDeleteIntent(snooze)
             .setOngoing(true)
             .setOnlyAlertOnce(!fresh)
+        // Designed: the ringing service's notification in brinjal all over. Main thread here, so
+        // the switch comes from the last read on the IO thread (postAlert), not the database.
+        if (own && NotifCards.lastOn) b.setColorized(true).setColor(OverlayStyle.BRINJAL)
         if (r.forItem) b.addAction(action(ctx, "Done", broadcast(ctx, ActionReceiver.ACTION_ALERT_DONE, req, r.id)))
         b.addAction(action(ctx, "Snooze 10 min", snooze))
         b.addAction(action(ctx, "Dismiss", broadcast(ctx, ActionReceiver.ACTION_ALERT_DISMISS, req, r.id)))
@@ -425,13 +513,59 @@ object Notifier {
             }
         }
         ensureChannels(ctx)
-        val n = Notification.Builder(ctx, CH_REMIND)
+        val text = "$thisWeek this week, $lastWeek last week. $habits habit ticks."
+        // Opens the week's review screen in the app.
+        val review = PendingIntent.getActivity(
+            ctx, REQ_OPEN_REVIEW,
+            Intent(ctx, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_OPEN_REVIEW)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val b = Notification.Builder(ctx, CH_REMIND)
             .setSmallIcon(R.drawable.ic_notif)
             .setContentTitle(title)
-            .setContentText("$thisWeek this week, $lastWeek last week. $habits habit ticks.")
-            .setContentIntent(openApp(ctx))
+            .setContentText(text)
+            .setContentIntent(review)
             .setAutoCancel(true)
-            .build()
-        nm(ctx).notify(ID_WEEKLY, n)
+        if (NotifCards.on(store)) {
+            NotifCards.apply(
+                ctx, b,
+                NotifCards.Card(
+                    bg = R.drawable.notif_bg_night,
+                    title = title,
+                    sub = text,
+                    pic = NotifCards.bars(ctx, store.reelsLast7(today), today),
+                ),
+            )
+        }
+        nm(ctx).notify(ID_WEEKLY, b.build())
     }
+
+    /** A line from [lines] that stays the same all day for the same [id] (re-posts don't flicker). */
+    private fun <T> pick(lines: List<T>, today: String, id: Long): T = lines[Math.floorMod(today.hashCode() + id.toInt(), lines.size)]
+
+    // Lines for the cards, a different one on different days. No emojis.
+    private val HABIT_LINES = listOf(
+        "Two minutes is enough to count.",
+        "Small and daily beats big and rare.",
+        "Future you is watching. Make them proud.",
+        "Do the easy version. It still counts.",
+    )
+    private val TASK_LINES = listOf(
+        "One less thing on your mind.",
+        "Do it now, forget about it after.",
+        "Five minutes. Then it's gone.",
+    )
+    private val MORNING_LINES = listOf(
+        "Start with the first one.",
+        "Three things. That's the whole plan.",
+        "Before the scrolling starts.",
+        "Tap one when it's done.",
+    )
+    private val EVENING_LINES = listOf(
+        "Still time before bed.",
+        "Finish strong. Tap one when it's done.",
+        "Ten minutes each. You've got this.",
+    )
 }

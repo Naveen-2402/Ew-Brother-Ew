@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/format.dart';
@@ -10,7 +11,8 @@ import 'tasks_view_model.dart';
 
 /// Swipe right to complete, swipe left to delete, long-press and drag to reorder,
 /// tap to edit. "+ New" opens the full form (as on Habits). Tasks scheduled for a later day
-/// wait under "Scheduled" and join the list by themselves on that day.
+/// wait under "Scheduled" and join the list by themselves on that day. Every task has an amber
+/// line saying where it stands (reminder, day, run, or how long it has been open).
 class TasksScreen extends StatelessWidget {
   const TasksScreen({super.key});
 
@@ -85,6 +87,7 @@ class TasksScreen extends StatelessWidget {
                                 for (final t in vm.doneToday)
                                   _TaskTile(
                                     task: t,
+                                    vm: vm,
                                     onCheck: () => vm.reopen(t),
                                     onTap: () => showTaskEditor(context, t),
                                   ),
@@ -94,7 +97,7 @@ class TasksScreen extends StatelessWidget {
                                 for (final t in vm.scheduled)
                                   _TaskTile(
                                     task: t,
-                                    day: formatDayKey(t.startDay!, vm.app.today),
+                                    vm: vm,
                                     onTap: () => showTaskEditor(context, t),
                                   ),
                               ],
@@ -123,8 +126,7 @@ class _SwipeTask extends StatelessWidget {
       secondaryBackground: _SwipeBg(color: c.bad, icon: Icons.delete_outline_rounded, alignEnd: true, label: 'Delete'),
       onDismissed: (dir) {
         if (dir == DismissDirection.startToEnd) {
-          vm.complete(task);
-          showSnack(context, 'Done. Look at you.', action: 'Undo', onAction: () => vm.reopen(task));
+          showSnack(context, vm.complete(task), action: 'Undo', onAction: () => vm.reopen(task));
         } else {
           vm.delete(task);
           showSnack(context, 'Task deleted', action: 'Undo', onAction: () => vm.restore(task));
@@ -132,10 +134,8 @@ class _SwipeTask extends StatelessWidget {
       },
       child: _TaskTile(
         task: task,
-        onCheck: () {
-          vm.complete(task);
-          showSnack(context, 'Done. Look at you.', action: 'Undo', onAction: () => vm.reopen(task));
-        },
+        vm: vm,
+        onCheck: () => showSnack(context, vm.complete(task), action: 'Undo', onAction: () => vm.reopen(task)),
         onTap: () => showTaskEditor(context, task),
         trailing: IconButton(
           tooltip: task.isTop3 ? 'Remove from top 3' : 'Add to top 3',
@@ -187,21 +187,20 @@ class _SwipeBg extends StatelessWidget {
 }
 
 class _TaskTile extends StatelessWidget {
-  const _TaskTile({required this.task, required this.onTap, this.onCheck, this.trailing, this.day});
+  const _TaskTile({required this.task, required this.vm, required this.onTap, this.onCheck, this.trailing});
 
   final Task task;
+  final TasksViewModel vm;
   final VoidCallback onTap;
 
   /// Tick circle. Not given for a scheduled task (it can't be ticked before its day).
   final VoidCallback? onCheck;
   final Widget? trailing;
 
-  /// Scheduled task: its day ("Tomorrow", "Wed 3 Dec"), shown with a calendar icon.
-  final String? day;
-
   @override
   Widget build(BuildContext context) {
     final c = context.ew;
+    final notes = task.description;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -209,7 +208,7 @@ class _TaskTile extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 56),
           child: Padding(
-            padding: const EdgeInsets.only(left: 8, right: 4),
+            padding: const EdgeInsets.only(left: 8, right: 4, top: 4, bottom: 4),
             child: Row(
               children: [
                 if (onCheck != null)
@@ -231,53 +230,136 @@ class _TaskTile extends StatelessWidget {
                           decorationColor: c.muted,
                         ),
                       ),
-                      if (day != null || task.repeatDaily || task.remindAt != null)
-                        Wrap(
-                          spacing: 12,
-                          children: [
-                            if (day != null)
-                              Text(day!, style: context.type.bodySmall?.copyWith(color: c.text)),
-                            if (task.repeatDaily)
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.repeat_rounded, size: 14, color: c.muted),
-                                  const SizedBox(width: 4),
-                                  Text('Daily', style: context.type.bodySmall),
-                                ],
-                              ),
-                            if (task.remindAt != null)
-                              () {
-                                final passed =
-                                    !task.repeatDaily && !task.interval && task.remindAt!.isBefore(DateTime.now());
-                                final tone = passed || task.isDone ? c.muted : c.warn;
-                                return Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      passed ? Icons.notifications_none_rounded : Icons.notifications_active_outlined,
-                                      size: 14,
-                                      color: tone,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      task.repeatDaily || task.interval
-                                          ? '${formatClock('${task.remindAt!.hour}:${twoDigits(task.remindAt!.minute)}')}'
-                                              '${task.interval ? ' to ${formatClock(task.remindUntil!)}' : ''}'
-                                          : formatReminder(task.remindAt!, daily: false),
-                                      style: context.type.bodySmall?.copyWith(color: tone),
-                                    ),
-                                  ],
-                                );
-                              }(),
-                          ],
+                      if (notes != null && !task.isDone)
+                        Text(
+                          notes,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.type.bodySmall?.copyWith(color: c.muted),
                         ),
+                      const SizedBox(height: 2),
+                      _InfoLine(task: task, vm: vm),
                     ],
                   ),
                 ),
                 ?trailing,
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One line under every task, icons only (no emojis). Open tasks, in amber, in this order:
+/// the reminder (if still to come), the day a scheduled task starts, a daily task's run, or how
+/// long a one-off task has been open (hourglass from a week). Done today: when, in grey.
+/// A link ends the line as a chip with its site name; tap copies it.
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({required this.task, required this.vm});
+
+  final Task task;
+  final TasksViewModel vm;
+
+  List<(IconData, String)> _parts() {
+    final t = task;
+    final done = t.doneAt;
+    if (t.isDone && done != null) return [(Icons.check_circle_outline_rounded, 'Done ${formatTime(done)}')];
+    final today = vm.app.today;
+    final scheduled = t.scheduledAfter(today);
+    final out = <(IconData, String)>[];
+    final at = t.remindAt;
+    if (at != null) {
+      if (t.interval) {
+        out.add((Icons.autorenew_rounded, formatEvery(t.remindEvery, '${at.hour}:${twoDigits(at.minute)}', t.remindUntil!)));
+      } else if (t.repeatDaily) {
+        out.add((Icons.alarm_rounded, formatTime(at)));
+      } else if (at.isAfter(DateTime.now())) {
+        out.add((Icons.notifications_active_outlined, formatReminder(at, daily: false)));
+      }
+    }
+    if (scheduled) out.add((Icons.event_outlined, 'Starts ${formatDayKey(t.startDay!, today)}'));
+    if (t.repeatDaily) {
+      final run = vm.runs[t.id];
+      out.add((Icons.repeat_rounded, run == null ? 'Daily' : 'Daily · $run in a row'));
+    } else if (!scheduled) {
+      final days = t.daysOpen(today, vm.app.settings.dayResetHour);
+      out.add((days >= Task.oldAfterDays ? Icons.hourglass_bottom_rounded : Icons.schedule_rounded, formatTaskAge(days)));
+    }
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ew;
+    final tone = task.isDone ? c.muted : c.warn;
+    final style = context.type.bodySmall?.copyWith(color: tone);
+    final parts = _parts();
+    final link = task.link;
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        for (var i = 0; i < parts.length; i++) ...[
+          if (i > 0) Text('·', style: style),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(parts[i].$1, size: 14, color: tone),
+              const SizedBox(width: 4),
+              Flexible(child: Text(parts[i].$2, style: style)),
+            ],
+          ),
+        ],
+        if (link != null) _LinkChip(link: link),
+      ],
+    );
+  }
+}
+
+/// The task's link as a small chip with its site name. Tap: copied (the app never goes online).
+class _LinkChip extends StatelessWidget {
+  const _LinkChip({required this.link});
+
+  final String link;
+
+  String get _site {
+    final host = Uri.tryParse(link)?.host ?? '';
+    if (host.isEmpty) return link;
+    return host.startsWith('www.') ? host.substring(4) : host;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ew;
+    return Material(
+      color: c.surfaceHigh,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () async {
+          await Clipboard.setData(ClipboardData(text: link));
+          if (context.mounted) showSnack(context, 'Link copied');
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.link_rounded, size: 14, color: c.text),
+              const SizedBox(width: 4),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: Text(
+                  _site,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.type.bodySmall?.copyWith(color: c.text),
+                ),
+              ),
+            ],
           ),
         ),
       ),

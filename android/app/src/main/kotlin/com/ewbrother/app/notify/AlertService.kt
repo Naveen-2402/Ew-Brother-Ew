@@ -4,8 +4,10 @@ import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -37,6 +39,8 @@ import java.util.concurrent.ConcurrentHashMap
  * other alert ringing at the same time gets its own notification. Each alert stops on Done /
  * Snooze / Dismiss ([stop]), or snoozes itself after [RING_MS] unanswered, so a phone left alone
  * keeps reminding without ringing its battery flat. The service stops with the last alert.
+ * Unlocking the phone while one rings opens the alert screen, in case it couldn't open over the
+ * lock screen (full screen notifications turned off, as HyperOS does by itself).
  */
 class AlertService : Service() {
 
@@ -69,11 +73,19 @@ class AlertService : Service() {
     private var vibrator: Vibrator? = null
     private var wake: PowerManager.WakeLock? = null
 
+    /** Phone unlocked while ringing: the alert screen. Main thread (registered without a handler). */
+    private val unlocked = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            newest()?.let { openScreen(it) }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        registerReceiver(unlocked, IntentFilter(Intent.ACTION_USER_PRESENT))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -92,6 +104,7 @@ class AlertService : Service() {
     }
 
     override fun onDestroy() {
+        unregisterReceiver(unlocked)
         quiet()
         timeouts.values.forEach { main.removeCallbacks(it) }
         // Destroyed while still ringing (not by [remove]): the next alarms pass rings them again.
@@ -108,7 +121,7 @@ class AlertService : Service() {
         rings[r.id] = r // newest last
         val s = slot ?: r.id.also { slot = it }
         // Required after every startForegroundService, also when already ringing (same notification).
-        if (!foreground(Notifier.alertNotification(this, rings.getValue(s), fresh = s == r.id))) {
+        if (!foreground(Notifier.alertNotification(this, rings.getValue(s), fresh = s == r.id, own = true))) {
             // Android refused: the backup notification rings by itself instead.
             rings.remove(r.id)
             if (slot == r.id) slot = null
@@ -147,7 +160,7 @@ class AlertService : Service() {
             val next = rings.values.last()
             slot = next.id
             nm().cancel(Notifier.ID_ALERT_BASE + next.id.toInt())
-            nm().notify(Notifier.ID_ALERT_RINGING, Notifier.alertNotification(this, next, fresh = false))
+            nm().notify(Notifier.ID_ALERT_RINGING, Notifier.alertNotification(this, next, fresh = false, own = true))
         }
     }
 
@@ -268,6 +281,14 @@ class AlertService : Service() {
         val locked = getSystemService(KeyguardManager::class.java)!!.isKeyguardLocked ||
             !getSystemService(PowerManager::class.java)!!.isInteractive
         if (shown && !locked) return // phone in use: the heads-up is enough
+        openScreen(r)
+    }
+
+    /**
+     * Best effort: Android lets a background app open a screen only in some states (its
+     * accessibility service on; on Xiaomi also "Show on Lock screen" and background pop-ups).
+     */
+    private fun openScreen(r: Ring) {
         try {
             startActivity(AlertActivity.intent(this, r))
         } catch (e: Exception) {

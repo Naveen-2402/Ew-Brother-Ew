@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/format.dart';
 import '../core/logical_day.dart';
 import '../data/settings_keys.dart';
 
@@ -17,6 +18,8 @@ class Task {
     this.remindEvery = 0,
     this.remindUntil,
     this.startDay,
+    this.description,
+    this.link,
   });
 
   factory Task.fromRow(Map<String, Object?> r) => Task(
@@ -32,6 +35,8 @@ class Task {
         remindEvery: (r['remind_every'] as int?) ?? 0,
         remindUntil: r['remind_until'] as String?,
         startDay: r['start_day'] as String?,
+        description: r['description'] as String?,
+        link: r['link'] as String?,
       );
 
   final int id;
@@ -54,10 +59,24 @@ class Task {
   /// "Schedule for later": the logical day key ("yyyy-MM-dd") it first shows on. null = shows now.
   final String? startDay;
 
+  /// Optional notes, and a link (tap to copy). null = none; never empty.
+  final String? description;
+  final String? link;
+
   bool get interval => remindAt != null && remindEvery > 0 && remindUntil != null;
 
   /// Still waiting for its day (shown only under "Scheduled").
   bool scheduledAfter(String today) => startDay != null && startDay!.compareTo(today) > 0;
+
+  /// Open this many days or more: "old" (hourglass on its line, offered in Today's review).
+  static const oldAfterDays = 7;
+
+  /// Days on the list: since the day it was added, or since its scheduled day came if later.
+  int daysOpen(String today, int resetHour) {
+    final added = LogicalDay.keyFor(createdAt, resetHour);
+    final since = startDay != null && startDay!.compareTo(added) > 0 ? startDay! : added;
+    return daysBetween(since, today);
+  }
 
   Map<String, Object?> toRow() => {
         'id': id,
@@ -72,6 +91,8 @@ class Task {
         'remind_every': remindEvery,
         'remind_until': remindUntil,
         'start_day': startDay,
+        'description': description,
+        'link': link,
       };
 }
 
@@ -88,12 +109,14 @@ class Habit {
     this.remindUntil,
     this.createdAt,
     this.days = everyDay,
+    this.pauses = const [],
+    this.why,
   });
 
   /// All seven weekday bits set.
   static const everyDay = 127;
 
-  factory Habit.fromRow(Map<String, Object?> r) => Habit(
+  factory Habit.fromRow(Map<String, Object?> r, {List<HabitPause> pauses = const []}) => Habit(
         id: r['id'] as int,
         name: r['name'] as String,
         icon: r['icon'] as String,
@@ -105,6 +128,8 @@ class Habit {
         remindUntil: r['remind_until'] as String?,
         createdAt: r['created_at'] == null ? null : DateTime.fromMillisecondsSinceEpoch(r['created_at'] as int),
         days: switch (((r['days'] as int?) ?? everyDay) & everyDay) { 0 => everyDay, final d => d },
+        pauses: pauses,
+        why: r['why'] as String?,
       );
 
   final int id;
@@ -129,12 +154,49 @@ class Habit {
   /// Weekdays it's due on, one bit each: Sunday = 1 ... Saturday = 64 ([LogicalDay.weekBit]).
   final int days;
 
-  /// Due on the day [key]. On other days it rests: hidden from Today, the widget and
-  /// reminders, and it doesn't break the streak.
-  bool dueOn(String key) => (days & LogicalDay.weekBit(key)) != 0;
+  /// Its pauses, past ones included (they keep old streaks whole).
+  final List<HabitPause> pauses;
+
+  /// Why it matters, in the user's words (up to 80 characters). null = not given.
+  final String? why;
+
+  /// Due on the day [key]: one of its weekdays and not paused. On other days it rests:
+  /// hidden from Today, the widget and reminders, and it doesn't break the streak.
+  bool dueOn(String key) => (days & LogicalDay.weekBit(key)) != 0 && pausedOn(key) == null;
+
+  /// The pause covering [key], if any.
+  HabitPause? pausedOn(String key) {
+    for (final p in pauses) {
+      if (p.covers(key)) return p;
+    }
+    return null;
+  }
+
+  /// The pause that is on now or still to come (at most one): the one that can be edited.
+  HabitPause? openPause(String today) {
+    for (final p in pauses) {
+      if (p.to == null || p.to!.compareTo(today) >= 0) return p;
+    }
+    return null;
+  }
 
   bool get multi => target > 1;
   bool get interval => reminderTime != null && remindEvery > 0 && remindUntil != null;
+}
+
+/// Days [from] to [to] (logical day keys, both included) when a habit rests. [to] null = until
+/// resumed. Same rule as Kotlin Store.PAUSED_ON.
+class HabitPause {
+  const HabitPause({required this.id, required this.from, this.to});
+
+  factory HabitPause.fromRow(Map<String, Object?> r) =>
+      HabitPause(id: r['id'] as int, from: r['from_day'] as String, to: r['to_day'] as String?);
+
+  final int id;
+  final String from;
+  final String? to;
+
+  bool covers(String key) => from.compareTo(key) <= 0 && (to == null || key.compareTo(to!) <= 0);
 }
 
 class HabitStatus {
@@ -151,6 +213,9 @@ class HabitStatus {
     this.daysLast30 = 1,
     this.totalDone = 0,
     this.doneDays = const {},
+    this.weekDone = 0,
+    this.weekDue = 0,
+    this.weekLeft = 0,
   });
 
   final Habit habit;
@@ -182,6 +247,12 @@ class HabitStatus {
 
   /// Day keys done (last 400 days), for the calendar.
   final Set<String> doneDays;
+
+  /// This week, Monday to Sunday: due days done, due days in all, and due days from today on
+  /// still to do. Rest and paused days don't count.
+  final int weekDone;
+  final int weekDue;
+  final int weekLeft;
 
   int get rate30 => daysLast30 <= 0 ? 0 : (doneLast30 * 100 / daysLast30).round();
 }
@@ -287,6 +358,27 @@ class AppSettings {
   String get eveningTime => _s(SettingsKeys.eveningTime, '21:00');
   bool get weeklyOn => _b(SettingsKeys.weeklyOn, true);
   String get theme => _s(SettingsKeys.theme, 'dark');
+
+  /// Notification cards with the app's colours, ring and buttons; off = plain text notifications.
+  bool get designedNotifs => _b(SettingsKeys.designedNotifs, true);
+
+  /// Bursts, milestone cards and the day-complete moment (tick animations stay small either way).
+  bool get celebrations => _b(SettingsKeys.celebrationsOn, true);
+
+  /// The last day "all habits done" was celebrated.
+  String get celebratedDay => _s(SettingsKeys.celebratedDay, '');
+
+  /// Milestones already shown ("habitId:s21", "habitId:l100"); null before the first check.
+  Set<String>? get celebratedMilestones {
+    final v = _raw[SettingsKeys.celebratedMilestones];
+    return v == null ? null : {...v.split(',').where((e) => e.isNotEmpty)};
+  }
+
+  bool get tipWhySeen => _b(SettingsKeys.tipWhySeen, false);
+
+  /// The focus habit's id, or null.
+  int? get focusHabit => int.tryParse(_raw[SettingsKeys.focusHabit] ?? '');
+  String get freshStartSeen => _s(SettingsKeys.freshStartSeen, '');
   List<String> get extraReelIds => _list(SettingsKeys.extraReelIds);
 
   /// Limit used for colours and the score even when the hard limit is off.
