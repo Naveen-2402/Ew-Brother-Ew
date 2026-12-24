@@ -96,6 +96,13 @@ class Task {
       };
 }
 
+/// What a habit grows as in the garden. The database keeps the index: only add at the end.
+/// The same three are in Kotlin GardenArt.
+enum PlantForm { flower, tree, pineapple }
+
+/// What the Tasks page is drawn as.
+enum TasksLook { boats, train, washing }
+
 class Habit {
   const Habit({
     required this.id,
@@ -111,6 +118,7 @@ class Habit {
     this.days = everyDay,
     this.pauses = const [],
     this.why,
+    this.plant = PlantForm.flower,
   });
 
   /// All seven weekday bits set.
@@ -130,6 +138,7 @@ class Habit {
         days: switch (((r['days'] as int?) ?? everyDay) & everyDay) { 0 => everyDay, final d => d },
         pauses: pauses,
         why: r['why'] as String?,
+        plant: PlantForm.values.elementAtOrNull((r['plant'] as int?) ?? 0) ?? PlantForm.flower,
       );
 
   final int id;
@@ -159,6 +168,9 @@ class Habit {
 
   /// Why it matters, in the user's words (up to 80 characters). null = not given.
   final String? why;
+
+  /// How it looks in the garden.
+  final PlantForm plant;
 
   /// Due on the day [key]: one of its weekdays and not paused. On other days it rests:
   /// hidden from Today, the widget and reminders, and it doesn't break the streak.
@@ -394,6 +406,11 @@ class AppSettings {
     final v = _raw[SettingsKeys.celebratedMilestones];
     return v == null ? null : {...v.split(',').where((e) => e.isNotEmpty)};
   }
+
+  /// The picture on top of Today: 0 the village on its meadow, 1 the village by a lake, 2 out on the lake.
+  int get todayView => _i(SettingsKeys.todayView, 0).clamp(0, 2);
+
+  TasksLook get tasksLook => TasksLook.values.asNameMap()[_s(SettingsKeys.tasksLook, '')] ?? TasksLook.boats;
 
   bool get tipWhySeen => _b(SettingsKeys.tipWhySeen, false);
 

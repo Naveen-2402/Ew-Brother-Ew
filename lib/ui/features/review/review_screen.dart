@@ -503,7 +503,15 @@ class _HabitsState extends State<_Habits> {
 
   /// The longest streaks: more beds have no room.
   late final _shown = widget.week.byStreak.take(5).toList();
-  late final _plants = [for (final h in _shown) Plant(h.habit.id)];
+  late final _plants = [for (final h in _shown) Plant(h.habit.id, h.habit.plant)];
+
+  @override
+  void dispose() {
+    for (final p in _plants) {
+      p.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

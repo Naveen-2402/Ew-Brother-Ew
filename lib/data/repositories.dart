@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
@@ -347,6 +348,7 @@ class HabitPlan {
     this.until,
     this.days = Habit.everyDay,
     this.why = '',
+    this.plant,
   });
 
   final int target;
@@ -360,6 +362,9 @@ class HabitPlan {
   /// [Habit.why] as typed; trimmed, empty is stored as none.
   final String why;
 
+  /// null = one of them at random, picked when it's saved.
+  final PlantForm? plant;
+
   bool get interval => reminder != null && every > 0 && until != null;
 
   Map<String, Object?> toRow() => {
@@ -369,6 +374,7 @@ class HabitPlan {
         'remind_every': interval ? every : 0,
         'remind_until': interval ? until : null,
         'why': _orNull(why),
+        'plant': (plant ?? PlantForm.values[Random().nextInt(PlantForm.values.length)]).index,
       };
 }
 

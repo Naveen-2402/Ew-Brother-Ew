@@ -47,6 +47,10 @@ class SettingsKeys {
   static const celebratedMilestones = 'celebrated_milestones';
   static const tipWhySeen = 'tip_why_seen';
 
+  /// The picture on top of Today (swiped) and what the Tasks page is drawn as.
+  static const todayView = 'today_view';
+  static const tasksLook = 'tasks_look';
+
   /// The habit picked on the Sunday review to focus on (its id), pinned on Today.
   static const focusHabit = 'focus_habit';
 

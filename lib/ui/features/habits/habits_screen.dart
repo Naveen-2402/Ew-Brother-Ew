@@ -84,6 +84,7 @@ class _GardenState extends State<_Garden> with GameLoop<_Garden> {
 
   @override
   void dispose() {
+    _stage.dispose();
     _light.dispose();
     super.dispose();
   }

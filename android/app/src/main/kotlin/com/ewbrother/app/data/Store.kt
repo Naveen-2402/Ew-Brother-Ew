@@ -211,6 +211,7 @@ class Store(context: Context) {
      * [target] = times per day (1 = a plain yes/no habit), [count] = times done today.
      * Reminders: one at [reminder] when [every] is 0, otherwise every [every] minutes
      * from [reminder] to [until]. [why]: why it matters, in the user's words (or null).
+     * [plant]: 0 flower, 1 tree, 2 pineapple (PlantForm in models.dart).
      */
     data class HabitItem(
         val id: Long,
@@ -222,6 +223,7 @@ class Store(context: Context) {
         val every: Int = 0,
         val until: String? = null,
         val why: String? = null,
+        val plant: Int = 0,
     ) {
         val multi: Boolean get() = target > 1
     }
@@ -234,7 +236,7 @@ class Store(context: Context) {
         val out = ArrayList<HabitItem>()
         db.rawQuery(
             "SELECT h.id, h.name, COALESCE(l.done, 0), h.reminder_time, h.target, COALESCE(l.count, 0), " +
-                "h.remind_every, h.remind_until, h.why FROM habits h " +
+                "h.remind_every, h.remind_until, h.why, h.plant FROM habits h " +
                 "LEFT JOIN habit_logs l ON l.habit_id = h.id AND l.date = ? " +
                 "WHERE h.is_active = 1 AND (h.days & ${LogicalDay.weekBit(day)}) != 0 " +
                 "AND NOT EXISTS ($PAUSED_ON) " +
@@ -253,6 +255,7 @@ class Store(context: Context) {
                         every = c.getInt(6),
                         until = if (c.isNull(7)) null else c.getString(7),
                         why = if (c.isNull(8)) null else c.getString(8),
+                        plant = c.getInt(9),
                     )
                 )
             }

@@ -18,6 +18,7 @@ import 'package:ew_brother_ew/ui/features/play/twin_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/village_scene.dart';
 import 'package:ew_brother_ew/ui/features/review/review_screen.dart';
 import 'package:ew_brother_ew/ui/features/stats/mountain_scene.dart';
+import 'package:ew_brother_ew/ui/features/tasks/task_scene.dart';
 import 'package:ew_brother_ew/ui/features/today/sky_scene.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -350,6 +351,47 @@ void main() {
       expect(plantSize(400), lessThanOrEqualTo(1));
     });
 
+    test('every tick of today grows it, and a new day takes nothing away', () {
+      HabitStatus at(int count, {int streak = 0}) => HabitStatus(
+            habit: const Habit(
+              id: 1,
+              name: 'Water',
+              icon: 'water',
+              reminderTime: null,
+              isActive: true,
+              position: 0,
+              target: 4,
+              plant: PlantForm.pineapple,
+            ),
+            doneToday: count >= 4,
+            streak: count >= 4 ? streak + 1 : streak,
+            last7: const [false, false, false, false, false, false, false],
+            count: count,
+          );
+      for (final streak in const [0, 13]) {
+        final stage = GardenStage();
+        var size = plantSize(streak) - 0.01;
+        var open = -0.2;
+        for (var count = 0; count <= 4; count++) {
+          stage.set([at(count, streak: streak)], '2026-12-25');
+          expect(stage.plants.single.watered, count == 0 ? greaterThan(1) : 0); // each tick waters it
+          for (var i = 0; i < 400 && stage.step(0.05); i++) {}
+          final p = stage.plants.single;
+          expect(p.form, PlantForm.pineapple);
+          expect(p.size, greaterThan(size), reason: '$count of 4 after $streak days');
+          expect(p.open, greaterThan(open + 0.1), reason: '$count of 4 after $streak days');
+          size = p.size;
+          open = p.open;
+        }
+        expect(size, closeTo(plantSize(streak + 1), 0.01));
+        // The next morning: as big, but closed again.
+        stage.set([at(0, streak: streak + 1)], '2026-12-26');
+        for (var i = 0; i < 400 && stage.step(0.05); i++) {}
+        expect(stage.plants.single.size, closeTo(size, 0.01));
+        expect(stage.plants.single.open, closeTo(0, 0.01));
+      }
+    });
+
     test('a plant and its tag fit in the strip, however narrow or tall it is', () {
       for (final width in const [320.0, 360.0, 390.0, 800.0]) {
         final spot = PlantSpot(width);
@@ -413,6 +455,46 @@ void main() {
       expect(p.sleep, closeTo(1, 0.01));
       stage.set([], '2026-12-24');
       expect(stage.plants, isEmpty);
+    });
+  });
+
+  group('Tasks pages', () {
+    test('words on the water are readable at every hour', () {
+      for (var hour = 0.0; hour < 24; hour += 0.25) {
+        for (var t = 0.035; t <= 1; t += 0.05) {
+          final water = lakeColor(SkyLight(hour), t);
+          for (final c in [sceneWords.text, sceneWords.muted, sceneWords.good, sceneWords.warn]) {
+            expect(contrast(c, water), greaterThan(4.5), reason: '$c at $hour, $t down');
+          }
+        }
+      }
+    });
+
+    test('words on every cloth are readable, down to its shaded foot', () {
+      for (final mood in TaskMood.values) {
+        for (var id = 0; id < 3; id++) {
+          final foot = Color.alphaBlend(clothShade, clothColor(mood, id));
+          for (final c in [clothWords.text, clothWords.muted, clothWords.good, clothWords.warn]) {
+            expect(contrast(c, foot), greaterThan(4.5), reason: '$c on $mood $id');
+          }
+        }
+      }
+    });
+
+    test('a ticked task leaves, and the train stops at the station', () {
+      for (final look in TasksLook.values) {
+        final stage = TaskStage()..sent.add(SentTask(1, TaskMood.plain, const Offset(32, 300)));
+        var frames = 0;
+        while (stage.step(1 / 60, look, 420)) {
+          expect(++frames, lessThan(400), reason: '$look');
+        }
+        expect(stage.sent, isEmpty);
+        expect(stage.train, look == TasksLook.train ? 420 : null);
+      }
+      // One task less: the train moves up a row.
+      final stage = TaskStage()..train = 420;
+      expect(stage.step(1 / 60, TasksLook.train, 356), isTrue);
+      expect(stage.train, inExclusiveRange(356, 420));
     });
   });
 

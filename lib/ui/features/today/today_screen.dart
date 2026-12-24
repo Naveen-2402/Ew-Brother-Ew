@@ -1,7 +1,12 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart' show Drag;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/format.dart';
+import '../../../data/settings_keys.dart';
 import '../../../domain/models.dart';
 import '../../../domain/score.dart';
 import '../../app.dart';
@@ -19,6 +24,7 @@ import '../settings/permissions_screen.dart';
 import '../settings/settings_screen.dart';
 import '../tasks/task_review_sheet.dart';
 import '../tasks/task_sheets.dart';
+import 'lake_scene.dart';
 import 'sky_scene.dart';
 import 'today_alerts.dart';
 import 'today_view_model.dart';
@@ -101,96 +107,249 @@ class TodayScreen extends StatelessWidget {
   }
 }
 
-/// The top of Today under the village sky: it follows the clock, and a storm gathers as the reels
-/// near the limit. Always in the night colours, light on the sky, whatever the app's theme.
-class _SkyHeader extends StatelessWidget {
+/// The top of Today: a village under a sky that follows the clock, where a storm gathers as the reels
+/// near the limit. A swipe to the side changes the picture (the village on its meadow, by a lake, or
+/// out on the lake); the numbers and buttons stay where they are. Always in the night colours, light
+/// on the sky, whatever the app's theme.
+class _SkyHeader extends StatefulWidget {
   const _SkyHeader({required this.vm, required this.page});
 
   final TodayViewModel vm;
 
-  /// The page's own colour, which the meadow runs out into.
+  /// The page's own colour, which the land runs out into.
   final Color page;
 
-  /// From the horizon to the end of the meadow.
+  /// From the horizon to the end of the meadow or the lake.
   static const _land = 72.0;
+
+  static const _names = ['Village on the meadow', 'Village by the lake', 'Out on the lake'];
+
+  @override
+  State<_SkyHeader> createState() => _SkyHeaderState();
+}
+
+class _SkyHeaderState extends State<_SkyHeader> {
+  late int _view = widget.vm.settings.todayView;
+  late final _pages = PageController(initialPage: _view, keepPage: false);
+  Drag? _drag;
+
+  /// The user has chosen: later settings don't turn the page any more.
+  bool _chosen = false;
+
+  @override
+  void didUpdateWidget(_SkyHeader old) {
+    super.didUpdateWidget(old);
+    final saved = widget.vm.settings.todayView;
+    if (_chosen || saved == _view) return;
+    // The settings were read only now.
+    _view = saved;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_chosen && _pages.hasClients) _pages.jumpToPage(saved);
+    });
+  }
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _turned(int view) {
+    if (view == _view) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _view = view;
+      _chosen = true;
+    });
+    context.read<AppController>().remember({SettingsKeys.todayView: '$view'});
+  }
+
+  void _go(int view) {
+    _chosen = true;
+    _pages.animateToPage(view, duration: const Duration(milliseconds: 320), curve: Curves.easeOutCubic);
+  }
+
+  Widget _picture(int view, double storm) => LayoutBuilder(
+        builder: (context, box) {
+          const land = _SkyHeader._land;
+          if (view == 0) {
+            return SkyScene(
+              storm: storm,
+              land: land,
+              front: (light, _, _) => RepaintBoundary(
+                child: CustomPaint(painter: VillageHillPainter(light: light, land: land, page: widget.page)),
+              ),
+            );
+          }
+          final top = MediaQuery.paddingOf(context).top;
+          final out = view == 2;
+          // Lake 2: the horizon is behind the first line of the numbers.
+          final water = out ? box.maxHeight - top - 90 : land;
+          final path = out ? SkyPath(top: math.max(12.0, top - 18)) : const SkyPath();
+          return SkyScene(
+            storm: storm,
+            land: water,
+            path: path,
+            front: (light, frame, time) => LakeView(
+              look: out ? LakeLook.out : LakeLook.below,
+              light: light,
+              frame: frame,
+              time: time,
+              land: water,
+              path: path,
+              page: widget.page,
+            ),
+          );
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
+    final vm = widget.vm;
     final now = DateTime.now();
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: SkyScene(
-            storm: vm.loaded ? stormFor(vm.reelDay.total, vm.settings.softLimit) : 0,
-            land: _land,
-            front: (light, _, _) => RepaintBoundary(
-              child: CustomPaint(painter: VillageHillPainter(light: light, land: _land, page: page)),
-            ),
-          ),
-        ),
-        Column(
-          children: [
-            SizedBox(height: MediaQuery.paddingOf(context).top),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
-              child: Row(
-                children: [
-                  // The mascot's face follows the day; tap it (or its line) for another line.
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: vm.nextLine,
-                    child: Mascot(size: 38, mood: vm.mascotMood, animate: true, nod: vm.nods),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: vm.nextLine,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${weekdayLong[now.weekday - 1]}, ${now.day} ${monthLong[now.month - 1]}',
-                            style: skyText(14, 620),
-                          ),
-                          if (vm.loaded)
-                            AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 200),
-                              layoutBuilder: (current, previous) => Stack(
-                                alignment: Alignment.centerLeft,
-                                children: [...previous, ?current],
-                              ),
-                              child: Text(
-                                vm.speech,
-                                key: ValueKey(vm.speech),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: skyText(12.5, 520, height: 1.3),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  _MonitorPill(vm: vm),
-                  IconButton(
-                    tooltip: 'Settings',
-                    iconSize: 26,
-                    constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                    color: context.ew.text,
-                    icon: const Icon(Icons.tune_rounded),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
-                    ),
-                  ),
-                ],
+    final storm = vm.loaded ? stormFor(vm.reelDay.total, vm.settings.softLimit) : 0.0;
+    // The whole header takes the swipe, words and buttons too, and hands it to the pictures.
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: (d) {
+        if (_pages.hasClients) _drag = _pages.position.drag(d, () => _drag = null);
+      },
+      onHorizontalDragUpdate: (d) => _drag?.update(d),
+      onHorizontalDragEnd: (d) => _drag?.end(d),
+      onHorizontalDragCancel: () => _drag?.cancel(),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(overscroll: false, scrollbars: false),
+              // Its own scrolling must not reach the page's pull to refresh.
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (_) => true,
+                child: PageView(
+                  controller: _pages,
+                  physics: const NeverScrollableScrollPhysics(parent: ClampingScrollPhysics()),
+                  onPageChanged: _turned,
+                  children: [for (var i = 0; i < _SkyHeader._names.length; i++) _picture(i, storm)],
+                ),
               ),
             ),
-            FadeSlideIn(child: _ReelBlock(vm: vm)),
-            const SizedBox(height: _land + 40),
+          ),
+          Column(
+            children: [
+              SizedBox(height: MediaQuery.paddingOf(context).top),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
+                child: Row(
+                  children: [
+                    // The mascot's face follows the day; tap it (or its line) for another line.
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: vm.nextLine,
+                      child: Mascot(size: 38, mood: vm.mascotMood, animate: true, nod: vm.nods),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: vm.nextLine,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${weekdayLong[now.weekday - 1]}, ${now.day} ${monthLong[now.month - 1]}',
+                              style: skyText(14, 620),
+                            ),
+                            if (vm.loaded)
+                              AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 200),
+                                layoutBuilder: (current, previous) => Stack(
+                                  alignment: Alignment.centerLeft,
+                                  children: [...previous, ?current],
+                                ),
+                                child: Text(
+                                  vm.speech,
+                                  key: ValueKey(vm.speech),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: skyText(12.5, 520, height: 1.3),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    _MonitorPill(vm: vm),
+                    IconButton(
+                      tooltip: 'Settings',
+                      iconSize: 26,
+                      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                      color: context.ew.text,
+                      icon: const Icon(Icons.tune_rounded),
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              FadeSlideIn(child: _ReelBlock(vm: vm, pages: _pages)),
+              const SizedBox(height: _SkyHeader._land + 40),
+            ],
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 8,
+            child: Semantics(
+              label: 'Picture',
+              value: _SkyHeader._names[_view],
+              increasedValue: _view < 2 ? _SkyHeader._names[_view + 1] : null,
+              decreasedValue: _view > 0 ? _SkyHeader._names[_view - 1] : null,
+              onIncrease: _view < 2 ? () => _go(_view + 1) : null,
+              onDecrease: _view > 0 ? () => _go(_view - 1) : null,
+              child: _PageDots(pages: _pages, count: _SkyHeader._names.length, page: widget.page),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Which picture is showing: a dot each, the current one longer.
+class _PageDots extends StatelessWidget {
+  const _PageDots({required this.pages, required this.count, required this.page});
+
+  final PageController pages;
+  final int count;
+
+  /// The colour they stand on.
+  final Color page;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = page.computeLuminance() > 0.5 ? const Color(0xFF1C1524) : const Color(0xFFF2ECE3);
+    return AnimatedBuilder(
+      animation: pages,
+      builder: (context, _) {
+        final ready = pages.hasClients && pages.position.hasContentDimensions;
+        final at = ready ? pages.page ?? 0.0 : pages.initialPage.toDouble();
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (var i = 0; i < count; i++)
+              Container(
+                margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                width: 6 + 8 * (1 - (at - i).abs()).clamp(0.0, 1.0),
+                height: 6,
+                decoration: BoxDecoration(
+                  color: ink.withValues(alpha: 0.38 + 0.57 * (1 - (at - i).abs()).clamp(0.0, 1.0)),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 }
@@ -347,9 +506,12 @@ class _SetupBanner extends StatelessWidget {
 
 /// The one loud element: today's reel count, coloured by how close the limit is.
 class _ReelBlock extends StatelessWidget {
-  const _ReelBlock({required this.vm});
+  const _ReelBlock({required this.vm, required this.pages});
 
   final TodayViewModel vm;
+
+  /// The pictures behind it: on the last one the brain sits in a boat.
+  final PageController pages;
 
   @override
   Widget build(BuildContext context) {
@@ -392,7 +554,7 @@ class _ReelBlock extends StatelessWidget {
                   ),
                 ),
               ),
-              BrainMoodIcon(mood: vm.mood, size: 76),
+              RowboatSeat(pages: pages, page: 2, child: BrainMoodIcon(mood: vm.mood, size: 76)),
             ],
           ),
           const SizedBox(height: 18),

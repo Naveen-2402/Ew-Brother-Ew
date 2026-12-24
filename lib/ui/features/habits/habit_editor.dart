@@ -11,9 +11,11 @@ import '../../core/habit_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/every_picker.dart';
+import '../today/sky_scene.dart';
+import 'garden_scene.dart';
 import 'pause_sheet.dart';
 
-/// Create or edit a habit: name, icon, days of the week, times per day, reminders (off, once,
+/// Create or edit a habit: name, icon, its plant in the garden, days of the week, times per day, reminders (off, once,
 /// or repeating every N minutes within a time range). Editing also offers Pause and Delete.
 /// [streak]: the habit's streak, for the pause sheet's "Streak stays at N".
 Future<void> showHabitEditor(BuildContext context, {Habit? habit, int? streak}) {
@@ -62,6 +64,9 @@ class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMi
   ];
   late final String _whyHint = _whyExamples[DateTime.now().millisecondsSinceEpoch % _whyExamples.length];
   late String _icon = widget.habit?.icon ?? 'spark';
+
+  /// null: one of them at random.
+  late PlantForm? _plant = widget.habit?.plant;
   late int _days = widget.habit?.days ?? Habit.everyDay;
   bool _daysError = false; // saved with no day picked: chips outlined red
   late final _shake = AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
@@ -106,8 +111,8 @@ class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMi
   }
 
   HabitPlan get _plan => switch (_mode) {
-        _RemindMode.off => HabitPlan(target: _target, days: _days, why: _why.text),
-        _RemindMode.once => HabitPlan(target: _target, reminder: _at, days: _days, why: _why.text),
+        _RemindMode.off => HabitPlan(target: _target, days: _days, why: _why.text, plant: _plant),
+        _RemindMode.once => HabitPlan(target: _target, reminder: _at, days: _days, why: _why.text, plant: _plant),
         _RemindMode.range => HabitPlan(
             target: _target,
             reminder: _from,
@@ -115,6 +120,7 @@ class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMi
             until: _until,
             days: _days,
             why: _why.text,
+            plant: _plant,
           ),
       };
 
@@ -196,6 +202,33 @@ class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMi
                   ),
               ],
             ),
+            const SizedBox(height: 20),
+            // ---- what it grows as in the garden
+            Text('Plant', style: context.type.titleMedium),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final (form, label) in const [
+                  (null, 'Random'),
+                  (PlantForm.flower, 'Flower'),
+                  (PlantForm.tree, 'Tree'),
+                  (PlantForm.pineapple, 'Pineapple'),
+                ]) ...[
+                  if (form != null) const SizedBox(width: 8),
+                  Expanded(
+                    child: _PlantTile(
+                      form: form,
+                      label: label,
+                      id: widget.habit?.id ?? 0,
+                      on: _plant == form,
+                      onTap: () => setState(() => _plant = form),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text('It grows with every tick, and bigger with your streak.', style: context.type.bodySmall),
             const SizedBox(height: 20),
             // ---- days of the week, Sunday first
             Text('Days', style: context.type.titleMedium),
@@ -381,6 +414,87 @@ class _HabitFormState extends State<_HabitForm> with SingleTickerProviderStateMi
       ),
     );
   }
+}
+
+/// One of the plants to choose from, as it looks when it's done for the day. No [form]: random.
+class _PlantTile extends StatefulWidget {
+  const _PlantTile({required this.form, required this.label, required this.id, required this.on, required this.onTap});
+
+  final PlantForm? form;
+  final String label;
+  final int id;
+  final bool on;
+  final VoidCallback onTap;
+
+  @override
+  State<_PlantTile> createState() => _PlantTileState();
+}
+
+class _PlantTileState extends State<_PlantTile> {
+  late final _plant = Plant(widget.id, widget.form ?? PlantForm.flower)..show(8, 1);
+  final _noon = ValueNotifier<SkyLight>(SkyLight(12));
+
+  @override
+  void dispose() {
+    _plant.dispose();
+    _noon.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ew;
+    return Semantics(
+      button: true,
+      selected: widget.on,
+      label: '${widget.label} plant',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: widget.onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
+          decoration: BoxDecoration(
+            color: c.surfaceHigh,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: widget.on ? c.good : Colors.transparent, width: 2),
+          ),
+          child: Column(
+            children: [
+              SizedBox(
+                height: 60,
+                width: double.infinity,
+                child: widget.form == null
+                    ? Icon(Icons.shuffle_rounded, size: 28, color: widget.on ? c.good : c.muted)
+                    : RepaintBoundary(child: CustomPaint(painter: _PlantTilePainter(_plant, _noon))),
+              ),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(widget.label, style: ewText(12.5, widget.on ? 680 : 540, color: c.text)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlantTilePainter extends CustomPainter {
+  _PlantTilePainter(this.plant, this.light);
+
+  final Plant plant;
+  final ValueNotifier<SkyLight> light;
+
+  late final _painter = PlantPainter(plant: plant, index: 0, light: light, time: () => 0, repaint: light);
+
+  @override
+  void paint(Canvas canvas, Size size) => _painter.paintAt(canvas, Offset(size.width / 2, size.height - 2), 0.66);
+
+  @override
+  bool shouldRepaint(_PlantTilePainter old) => old.plant != plant;
 }
 
 /// One weekday: a round letter, filled when picked, outlined red after saving with none.

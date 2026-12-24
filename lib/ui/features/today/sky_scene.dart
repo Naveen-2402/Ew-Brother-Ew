@@ -304,6 +304,125 @@ double scatter(int k, int n) {
   return v - v.floorToDouble();
 }
 
+const _walls = [Color(0xFF9A86A0), Color(0xFFB08E88), Color(0xFF8890B8), Color(0xFFB4A084)];
+const _roofs = [Color(0xFF6A4A80), Color(0xFF8A4A50), Color(0xFF4A5C98), Color(0xFF5A5688)];
+
+/// Two ranges of hills far behind the horizon [hz].
+void paintFarHills(Canvas canvas, SkyLight l, Size size, double hz) {
+  Paint down(double from, double to, Color a, Color b) =>
+      Paint()..shader = ui.Gradient.linear(Offset(0, from), Offset(0, to), [a, b]);
+
+  canvas.drawPath(
+    hills(size, hz + 4, 46, 88, 1.2),
+    down(
+      hz - 46,
+      hz,
+      l.tint(const Color(0xFF2C3260), const Color(0xFF8A4E6E), const Color(0xFF6FA3B4)),
+      l.tint(const Color(0xFF3A3C6A), const Color(0xFFC47868), const Color(0xFF9CC4C4)),
+    ),
+  );
+  canvas.drawPath(
+    hills(size, hz + 8, 26, 60, 3.4),
+    down(
+      hz - 26,
+      hz + 10,
+      l.tint(const Color(0xFF1C2648), const Color(0xFF5C3A5A), const Color(0xFF4E8478)),
+      l.tint(const Color(0xFF202A4C), const Color(0xFF6A4258), const Color(0xFF5E9480)),
+    ),
+  );
+}
+
+/// The firs on the nearer hills of [paintFarHills].
+void paintFirs(Canvas canvas, SkyLight l, double w, double hz) {
+  final fir = Paint()..color = l.tint(const Color(0xFF101936), const Color(0xFF3A2646), const Color(0xFF2F5F56));
+  for (var i = 0; i < w / 11.5; i++) {
+    if (scatter(i, 4) < 0.35) continue;
+    final x = (i + scatter(i, 5)) * 11.5;
+    final base = hz + 11 - 26 * hillShape(x / 60, 3.4);
+    final h = 9 + 10 * scatter(i, 6);
+    for (var k = 0; k < 3; k++) {
+      final y = base - h * k * 0.27;
+      final half = h * (0.34 - 0.08 * k);
+      canvas.drawPath(Path()..addPolygon([Offset(x - half, y), Offset(x, y - h * 0.52), Offset(x + half, y)], true), fir);
+    }
+  }
+}
+
+/// Houses side by side [from] to [to], standing on [ground] (y at x). Returns the windows with light.
+List<Offset> paintVillage(
+  Canvas canvas,
+  SkyLight l, {
+  required double from,
+  required double to,
+  required double Function(double x) ground,
+  double scale = 1,
+  int seed = 0,
+}) {
+  // Their colours at night, at dusk and by day.
+  Color paint(Color c) => l.tint(
+        mixColor(c, const Color(0xFF0A0C1C), 0.45),
+        mixColor(c, const Color(0xFF40203A), 0.35),
+        mixColor(c, const Color(0xFFFFFFFF), 0.12),
+      );
+  final windows = <Offset>[];
+  var x = from;
+  for (var i = 0; x < to - 24 * scale; i++) {
+    final kind = (scatter(i, 10 + seed) * 4).floor(); // 1 tower, 2 flat top, 3 round roof
+    final wide = (17 + 11 * scatter(i, 11 + seed)) * (kind == 1 ? 0.62 : 1.0) * scale;
+    final tall = (15 + 12 * scatter(i, 12 + seed)) * (kind == 1 ? 1.5 : 1.0) * scale;
+    final wall = paint(_walls[(scatter(i, 13 + seed) * 4).floor()]);
+    final roof = paint(_roofs[(scatter(i, 14 + seed) * 4).floor()]);
+    final y = ground(x);
+    final top = y - tall;
+    canvas.drawRect(
+      Rect.fromLTRB(x, top, x + wide, y + 4),
+      Paint()
+        ..shader = ui.Gradient.linear(Offset(x, 0), Offset(x + wide, 0), [wall, mixColor(wall, const Color(0xFF0A0C1C), 0.35)]),
+    );
+    final h = scale * switch (kind) { 1 => 14.0, 2 => 6.0, _ => 10.0 };
+    final shape = Path()..moveTo(x - 2, top);
+    if (kind == 3) {
+      shape
+        ..quadraticBezierTo(x, top - h * 1.7, x + wide / 2, top - h * 1.15)
+        ..quadraticBezierTo(x + wide, top - h * 1.7, x + wide + 2, top);
+    } else {
+      shape.lineTo(x + wide * (kind == 2 ? 0.2 : 0.5), top - h);
+      if (kind == 2) shape.lineTo(x + wide * 0.8, top - h);
+      shape.lineTo(x + wide + 2, top);
+    }
+    canvas.drawPath(
+      shape..close(),
+      Paint()
+        ..shader = ui.Gradient.linear(Offset(x, top - h), Offset(x + wide, top), [
+          mixColor(roof, const Color(0xFFC8D4FF), 0.22),
+          mixColor(roof, const Color(0xFF000000), 0.25),
+        ]),
+    );
+    final across = math.max(1, (wide / (8 * scale)).floor());
+    final rows = math.max(1, ((tall - 4 * scale) / (8 * scale)).floor());
+    for (var r = 0; r < rows; r++) {
+      for (var k = 0; k < across; k++) {
+        windows.add(Offset(x + wide * (k + 0.5) / across, top + (6 + 8.0 * r) * scale));
+      }
+    }
+    x += wide + (kind == 1 ? 4.0 : 2.5 + 5 * scatter(i, 15 + seed)) * scale;
+  }
+  final dark = Paint()..color = l.tint(const Color(0xFF141A30), const Color(0xFF3A2A4A), const Color(0xFF3E5A78));
+  final warm = Paint()..color = const Color(0xFFFFD680);
+  final frame = Paint()..color = const Color(0xB31E1628);
+  final lit = <Offset>[];
+  for (final (i, at) in windows.indexed) {
+    final on = l.lamps > 0.05 + scatter(i, 16) * 0.75;
+    if (on) {
+      lit.add(at);
+      paintGlow(canvas, at, 8.5 * scale, const Color(0xFFFFA040), 0.4);
+    }
+    canvas.drawRect(Rect.fromCenter(center: at, width: 3.6 * scale, height: 4.4 * scale), on ? warm : dark);
+    canvas.drawRect(Rect.fromCenter(center: at, width: 0.6 * scale, height: 4.4 * scale), frame);
+  }
+  return lit;
+}
+
 /// The village on its hill under Today's sky; the meadow in front runs out into the page.
 class VillageHillPainter extends CustomPainter {
   VillageHillPainter({required this.light, required this.land, required this.page}) : super(repaint: light);
@@ -314,48 +433,14 @@ class VillageHillPainter extends CustomPainter {
   /// The page's own colour.
   final Color page;
 
-  static const _walls = [Color(0xFF9A86A0), Color(0xFFB08E88), Color(0xFF8890B8), Color(0xFFB4A084)];
-  static const _roofs = [Color(0xFF6A4A80), Color(0xFF8A4A50), Color(0xFF4A5C98), Color(0xFF5A5688)];
-
   @override
   void paint(Canvas canvas, Size size) {
     final l = light.value;
     final w = size.width;
     final hz = size.height - land;
-    Paint down(double from, double to, Color a, Color b) =>
-        Paint()..shader = ui.Gradient.linear(Offset(0, from), Offset(0, to), [a, b]);
-
-    canvas.drawPath(
-      hills(size, hz + 4, 46, 88, 1.2),
-      down(
-        hz - 46,
-        hz,
-        l.tint(const Color(0xFF2C3260), const Color(0xFF8A4E6E), const Color(0xFF6FA3B4)),
-        l.tint(const Color(0xFF3A3C6A), const Color(0xFFC47868), const Color(0xFF9CC4C4)),
-      ),
-    );
-    canvas.drawPath(
-      hills(size, hz + 8, 26, 60, 3.4),
-      down(
-        hz - 26,
-        hz + 10,
-        l.tint(const Color(0xFF1C2648), const Color(0xFF5C3A5A), const Color(0xFF4E8478)),
-        l.tint(const Color(0xFF202A4C), const Color(0xFF6A4258), const Color(0xFF5E9480)),
-      ),
-    );
-    final fir = Paint()..color = l.tint(const Color(0xFF101936), const Color(0xFF3A2646), const Color(0xFF2F5F56));
-    for (var i = 0; i < w / 11.5; i++) {
-      if (scatter(i, 4) < 0.35) continue;
-      final x = (i + scatter(i, 5)) * 11.5;
-      final base = hz + 11 - 26 * hillShape(x / 60, 3.4);
-      final h = 9 + 10 * scatter(i, 6);
-      for (var k = 0; k < 3; k++) {
-        final y = base - h * k * 0.27;
-        final half = h * (0.34 - 0.08 * k);
-        canvas.drawPath(Path()..addPolygon([Offset(x - half, y), Offset(x, y - h * 0.52), Offset(x + half, y)], true), fir);
-      }
-    }
-    _houses(canvas, l, w, hz);
+    paintFarHills(canvas, l, size, hz);
+    paintFirs(canvas, l, w, hz);
+    paintVillage(canvas, l, from: w * 0.40, to: w, ground: (x) => hz + 9 - 3 * math.sin(x / 40));
 
     final meadow = Path()..moveTo(0, size.height);
     for (var i = 0; i <= 40; i++) {
@@ -380,67 +465,6 @@ class VillageHillPainter extends CustomPainter {
         ),
     );
     paintGrass(canvas, l, w, hz + 14, hz + 10 + land * 0.55, (w / 3.4).round());
-  }
-
-  void _houses(Canvas canvas, SkyLight l, double w, double hz) {
-    // Their colours at night, at dusk and by day.
-    Color paint(Color c) => l.tint(
-          mixColor(c, const Color(0xFF0A0C1C), 0.45),
-          mixColor(c, const Color(0xFF40203A), 0.35),
-          mixColor(c, const Color(0xFFFFFFFF), 0.12),
-        );
-    final windows = <Offset>[];
-    var x = w * 0.40;
-    for (var i = 0; x < w - 24; i++) {
-      final kind = (scatter(i, 10) * 4).floor(); // 1 tower, 2 flat top, 3 round roof
-      final wide = (17 + 11 * scatter(i, 11)) * (kind == 1 ? 0.62 : 1.0);
-      final tall = (15 + 12 * scatter(i, 12)) * (kind == 1 ? 1.5 : 1.0);
-      final wall = paint(_walls[(scatter(i, 13) * 4).floor()]);
-      final roof = paint(_roofs[(scatter(i, 14) * 4).floor()]);
-      final y = hz + 9 - 3 * math.sin(x / 40);
-      final top = y - tall;
-      canvas.drawRect(
-        Rect.fromLTRB(x, top, x + wide, y + 4),
-        Paint()
-          ..shader = ui.Gradient.linear(Offset(x, 0), Offset(x + wide, 0), [wall, mixColor(wall, const Color(0xFF0A0C1C), 0.35)]),
-      );
-      final h = switch (kind) { 1 => 14.0, 2 => 6.0, _ => 10.0 };
-      final shape = Path()..moveTo(x - 2, top);
-      if (kind == 3) {
-        shape
-          ..quadraticBezierTo(x, top - h * 1.7, x + wide / 2, top - h * 1.15)
-          ..quadraticBezierTo(x + wide, top - h * 1.7, x + wide + 2, top);
-      } else {
-        shape.lineTo(x + wide * (kind == 2 ? 0.2 : 0.5), top - h);
-        if (kind == 2) shape.lineTo(x + wide * 0.8, top - h);
-        shape.lineTo(x + wide + 2, top);
-      }
-      canvas.drawPath(
-        shape..close(),
-        Paint()
-          ..shader = ui.Gradient.linear(Offset(x, top - h), Offset(x + wide, top), [
-            mixColor(roof, const Color(0xFFC8D4FF), 0.22),
-            mixColor(roof, const Color(0xFF000000), 0.25),
-          ]),
-      );
-      final across = math.max(1, (wide / 8).floor());
-      final rows = math.max(1, ((tall - 4) / 8).floor());
-      for (var r = 0; r < rows; r++) {
-        for (var k = 0; k < across; k++) {
-          windows.add(Offset(x + wide * (k + 0.5) / across, top + 6 + 8.0 * r));
-        }
-      }
-      x += wide + (kind == 1 ? 4.0 : 2.5 + 5 * scatter(i, 15));
-    }
-    final dark = Paint()..color = l.tint(const Color(0xFF141A30), const Color(0xFF3A2A4A), const Color(0xFF3E5A78));
-    final warm = Paint()..color = const Color(0xFFFFD680);
-    final frame = Paint()..color = const Color(0xB31E1628);
-    for (final (i, at) in windows.indexed) {
-      final on = l.lamps > 0.05 + scatter(i, 16) * 0.75;
-      if (on) paintGlow(canvas, at, 8.5, const Color(0xFFFFA040), 0.4);
-      canvas.drawRect(Rect.fromCenter(center: at, width: 3.6, height: 4.4), on ? warm : dark);
-      canvas.drawRect(Rect.fromCenter(center: at, width: 0.6, height: 4.4), frame);
-    }
   }
 
   @override

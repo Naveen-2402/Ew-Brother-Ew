@@ -15,14 +15,16 @@ import com.ewbrother.app.art.NightArt.radial
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * The meadow below the village at night, and a small plant per habit: the same six kinds as in the
- * app's garden (lib/ui/features/habits/garden_scene.dart). For the home screen widget.
+ * The meadow below the village at night, and a small plant per habit: a flower (one of six kinds), a
+ * little tree or a pineapple with a face, as in the app's garden
+ * (lib/ui/features/habits/garden_scene.dart). For the home screen widget.
  * No state, any thread. Sizes are in the canvas's own units, like NightArt.
  */
 object GardenArt {
@@ -83,14 +85,18 @@ object GardenArt {
      */
 
     /**
-     * Plant number [kind] in a box of [w] x [h]. [share] of today is done: it grows with it, from a
-     * sprout to a plant in full bloom with a warm light around it.
+     * A plant in a box of [w] x [h]: [form] 0 flower number [kind], 1 tree, 2 pineapple. [share] of
+     * today is done: it grows with it, from a sprout to full bloom with a warm light around it.
      */
-    fun plant(c: Canvas, w: Float, h: Float, kind: Int, share: Float) {
+    fun plant(c: Canvas, w: Float, h: Float, form: Int, kind: Int, share: Float) {
         val s = share.coerceIn(0f, 1f)
         val g = if (s >= 1f) 0.95f else 0.18f + 0.55f * s
         // The highest one, a sunflower in bloom, just fits; small ones are drawn larger.
-        val size = h / 28 * (0.236f + 0.24f * (1 - g))
+        val size = h / 28 * when {
+            form == 2 -> 0.33f
+            form == 1 && g >= 0.24f -> (20f + 4.7f * s) / treeTall(g) // its crown stays in the picture
+            else -> 0.236f + 0.24f * (1 - g)
+        }
         c.save()
         c.translate(w / 2, h - 4 * h / 28)
         if (s >= 1f) glow(c, 0f, -h * 0.42f, h * 0.56f, 0xFFE48A, 0.42f)
@@ -104,6 +110,8 @@ object GardenArt {
         c.translate(0f, -4f)
         val o = if (s >= 1f) 1f else 0.45f
         when {
+            form == 1 -> tree(c, g, s, kind)
+            form == 2 -> pineapple(c, g, s, kind)
             g < 0.24f -> sprout(c, g)
             kind == 0 -> sunflower(c, g, o)
             kind == 1 -> lavender(c, g, o)
@@ -166,6 +174,119 @@ object GardenArt {
             c.drawPath(PETAL, paint)
             c.restore()
         }
+    }
+
+    /** Light and dark colour of the blossoms of trees and pineapples, by plant number. */
+    private val BLOSSOMS = arrayOf(
+        0xFFD6E6 to 0xF07AA8, 0xFFFFFF to 0xE6D2F0, 0xFFE9A8 to 0xF2A63A,
+        0xFFD2BC to 0xF0784E, 0xE6D8FF to 0x9A78E0, 0xFFC8C8 to 0xE0506A,
+    )
+
+    /** A little tree; its blossoms open with [share]. */
+    private fun trunk(g: Float): Float = 60 * (1 - exp(-g * 2.9f))
+
+    private fun crown(g: Float): Float = 12.5f + 12.5f * (g - 0.28f).coerceAtLeast(0f) / 0.72f
+
+    /** From the foot of the bed to the highest leaf. */
+    private fun treeTall(g: Float): Float = trunk(g) + 1.27f * crown(g) + 13f
+
+    private fun tree(c: Canvas, g: Float, share: Float, kind: Int) {
+        val h = trunk(g)
+        val (tip, root) = BLOSSOMS[kind % BLOSSOMS.size]
+        stem(c, h * 0.9f, 1f, 3f + 4f * g, 0x8A5E40)
+        if (g < 0.24f) {
+            for ((t, a) in listOf(0.5f to -0.5f, 0.62f to -2.6f, 0.86f to -0.9f, 0.9f to -2.2f)) {
+                leaf(c, 0f, -h * t, 13f, a, GREEN, 0.42f)
+            }
+            return
+        }
+        val r = crown(g)
+        val y = -h - r * 0.12f
+        for ((dx, dy, k) in CROWN) ball(c, dx * r, y + dy * r, k * r, 0x3F8A44)
+        for (i in 0 until 26) {
+            val a = i * 2.4f
+            val q = sqrt((i + 0.5f) / 26) * r
+            leaf(c, cos(a) * q, y - r * 0.2f + sin(a) * q * 0.95f, 9f, a + 0.5f, if (i % 3 == 0) 0x8ACB5C else 0x56A048, 0.42f)
+        }
+        val open = fill(col(mix(tip, root, 0.3f)))
+        val heart = fill(col(0xFFD050))
+        for (i in 0 until (16 * share).roundToInt()) {
+            val a = i * 2.4f + 0.6f
+            val q = sqrt((i + 0.5f) / 16) * r
+            val x = cos(a) * q
+            val at = y - r * 0.2f + sin(a) * q * 0.95f
+            for (k in 0 until 5) c.drawCircle(x + cos(k * 1.257f) * 2.6f, at + sin(k * 1.257f) * 2.6f, 2.1f, open)
+            c.drawCircle(x, at, 1.4f, heart)
+        }
+    }
+
+    /** The crown of a tree: x, y and radius of its parts, in crowns. */
+    private val CROWN = listOf(
+        Triple(-0.55f, 0.10f, 0.52f), Triple(0.55f, 0.05f, 0.52f), Triple(-0.30f, -0.42f, 0.50f),
+        Triple(0.34f, -0.45f, 0.48f), Triple(0f, -0.05f, 0.62f), Triple(0f, -0.75f, 0.40f),
+    )
+
+    /** A pineapple with a face: asleep in the earth, awake from about a third of the day on, laughing when done. */
+    private fun pineapple(c: Canvas, g: Float, share: Float, kind: Int) {
+        val done = share >= 1f
+        val awake = share >= 0.35f
+        val k = 0.8f + 0.42f * g
+        val w = 15 * k
+        val h = 17 * k
+        val rise = 0.34f + 0.66f * share
+        val (tip, root) = BLOSSOMS[kind % BLOSSOMS.size]
+        c.save()
+        c.clipRect(-60f, -140f, 60f, 1f)
+        c.translate(0f, -h * rise + 3 + (1 - rise) * h * 0.55f)
+        val top = -h + 1.5f
+        val long = 8 + 14 * share
+        for (a in floatArrayOf(-2.75f, -0.39f, -2.15f, -1.0f)) leaf(c, 0f, top + 1, long, a, 0x5FB04E, 0.4f)
+        if (done) {
+            c.save()
+            c.translate(0f, top - 13)
+            ring(c, 8, 13 * k, 5 * k, tip, root, 0.2f, 1f)
+            ball(c, 0f, 0f, 3.6f * k, 0xFFD050)
+            c.restore()
+        }
+        val body = Path().apply {
+            moveTo(0f, -h)
+            cubicTo(w * 0.85f, -h, w * 1.12f, -h * 0.1f, w, h * 0.35f)
+            cubicTo(w * 0.86f, h * 0.95f, -w * 0.86f, h * 0.95f, -w, h * 0.35f)
+            cubicTo(-w * 1.12f, -h * 0.1f, -w * 0.85f, -h, 0f, -h)
+            close()
+        }
+        c.drawPath(
+            body,
+            radial(-w * 0.4f, -h * 0.55f, h * 2.1f, 0f to col(0xD8FAC0), 0.35f to col(0xA6E38E), 0.75f to col(0x6DBB62), 1f to col(0x3F8A4C)),
+        )
+        c.save()
+        c.clipPath(body)
+        val skin = line(col(0x3F8A4C, 0.35f), 0.9f)
+        for (i in -4..4) {
+            c.drawLine(i * w * 0.5f - h, h, i * w * 0.5f + h, -h, skin)
+            c.drawLine(i * w * 0.5f + h, h, i * w * 0.5f - h, -h, skin)
+        }
+        c.restore()
+        val ink = line(col(0x1D2A1E), 2.2f * k).apply { strokeCap = Paint.Cap.ROUND }
+        val y = -h * 0.14f
+        for (side in floatArrayOf(-1f, 1f)) {
+            val x = side * w * 0.38f
+            when {
+                done -> c.drawArc(RectF(x - 2.9f * k, y - 1.3f * k, x + 2.9f * k, y + 4.5f * k), 200f, 140f, false, ink)
+                awake -> c.drawCircle(x, y, 2.2f * k, fill(col(0x1D2A1E)))
+                else -> c.drawArc(RectF(x - 2.6f * k, y - 3.6f * k, x + 2.6f * k, y + 1.6f * k), 20f, 140f, false, ink)
+            }
+        }
+        if (awake) c.drawArc(RectF(-3.4f * k, -h * 0.05f, 3.4f * k, h * 0.33f), 20f, 140f, false, ink)
+        c.restore()
+        // Earth in front of its feet.
+        val earth = Path().apply {
+            moveTo(-19f, 3f)
+            quadTo(-12f, -3.4f, -3f, -1.6f)
+            quadTo(6f, -4f, 19f, 3f)
+            quadTo(0f, 8f, -19f, 3f)
+        }
+        c.drawPath(earth, linear(0f, -4f, 0f, 5f, 0f to col(0x6E4A36), 1f to col(0x3A241A)))
     }
 
     private fun sprout(c: Canvas, g: Float) {

@@ -609,10 +609,12 @@ open class TodayWidget : AppWidgetProvider() {
         /** The plant or window of habit [h] in 26 x 28 dp. Done several times a day: with the count so far. */
         @Synchronized
         private fun habitPicture(ctx: Context, h: Store.HabitItem, look: Look): Bitmap {
-            val kind = if (look == Look.GARDEN) (h.id % 6).toInt() else 0 // as in the app's garden
+            // As in the app's garden.
+            val kind = if (look == Look.GARDEN) (h.id % 6).toInt() else 0
+            val form = if (look == Look.GARDEN) h.plant else 0
             val count = if (h.multi && !h.done && h.count > 0) h.count else 0
             val share = if (h.done) 1f else (count.toFloat() / h.target.coerceAtLeast(1)).coerceAtMost(0.95f)
-            val key = "$look/$kind/$count/$share"
+            val key = "$look/$form/$kind/$count/$share"
             habitPictures[key]?.let { return it }
 
             val dp = ctx.resources.displayMetrics.density.coerceIn(1f, 3f)
@@ -622,7 +624,7 @@ open class TodayWidget : AppWidgetProvider() {
             if (look == Look.LAKE) {
                 LakeArt.window(c, share, if (count > 0) "$count" else "", font(ctx, 780, 80))
             } else {
-                GardenArt.plant(c, 26f, 28f, kind, share)
+                GardenArt.plant(c, 26f, 28f, form, kind, share)
             }
             if (count > 0 && look == Look.GARDEN) {
                 val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WARM }

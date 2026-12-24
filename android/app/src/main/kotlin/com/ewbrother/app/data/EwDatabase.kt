@@ -52,6 +52,7 @@ class EwDatabase private constructor(context: Context) :
                 10 -> createV10HabitWhy(db)
                 11 -> createV11FocusLog(db)
                 12 -> createV12Treats(db)
+                13 -> createV13HabitPlant(db)
             }
         }
     }
@@ -302,6 +303,11 @@ class EwDatabase private constructor(context: Context) :
         )
     }
 
+    /** v13: what a habit grows as: 0 flower (every habit made before v13), 1 tree, 2 pineapple. */
+    private fun createV13HabitPlant(db: SQLiteDatabase) {
+        addColumn(db, "habits", "plant", "INTEGER NOT NULL DEFAULT 0")
+    }
+
     private fun addColumn(db: SQLiteDatabase, table: String, column: String, type: String) {
         val exists = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
             var found = false
@@ -319,7 +325,7 @@ class EwDatabase private constructor(context: Context) :
 
     companion object {
         const val NAME = "focuspal.db"
-        const val VERSION = 12
+        const val VERSION = 13
 
         @Volatile
         private var instance: EwDatabase? = null
