@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App shortcut "Focus": ic_tile_focus in moonlight on a brinjal disc. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <size android:width="48dp" android:height="48dp" />
+            <solid android:color="#2C2350" />
+        </shape>
+    </item>
+    <item
+        android:bottom="11dp"
+        android:drawable="@drawable/ic_tile_focus"
+        android:left="11dp"
+        android:right="11dp"
+        android:top="11dp" />
+</layer-list>

@@ -2,8 +2,10 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/logical_day.dart';
+import '../../../data/focus_repository.dart';
 import '../../../data/repositories.dart';
 import '../../../data/settings_keys.dart';
+import '../../../domain/focus.dart';
 import '../../../domain/messages.dart';
 import '../../../domain/milestones.dart';
 import '../../../domain/models.dart';
@@ -20,6 +22,7 @@ class TodayViewModel extends ChangeNotifier {
     required this.habits,
     required this.usage,
     required this.history,
+    required this.timer,
     required this.celebrations,
   }) {
     app.addListener(_onApp);
@@ -34,6 +37,7 @@ class TodayViewModel extends ChangeNotifier {
         habits: c.read<HabitsRepository>(),
         usage: c.read<UsageRepository>(),
         history: c.read<HistoryRepository>(),
+        timer: c.read<FocusRepository>(),
         celebrations: c.read<Celebrations>(),
       );
 
@@ -43,6 +47,7 @@ class TodayViewModel extends ChangeNotifier {
   final HabitsRepository habits;
   final UsageRepository usage;
   final HistoryRepository history;
+  final FocusRepository timer;
   final Celebrations celebrations;
 
   ReelDay reelDay = const ReelDay.empty('');
@@ -74,6 +79,10 @@ class TodayViewModel extends ChangeNotifier {
   /// Open one-off tasks on the list a week or more, not starred and not set aside today:
   /// offered in the review card.
   List<Task> oldTasks = const [];
+
+  /// The focus timer: what's running now, and today's sessions.
+  FocusRun? focusRun;
+  FocusDay focusDay = (sessions: 0, minutes: 0);
   int topDone = 0;
   int topTotal = 0;
   bool loaded = false;
@@ -164,6 +173,8 @@ class TodayViewModel extends ChangeNotifier {
     final t = await tasks.list(app.dayStart);
     final h = await habits.statuses(today);
     final skipped = await tasks.reviewSkipped(today);
+    final run = await timer.running();
+    final sessions = await timer.day(app.dayStart);
     if (gen != _generation || _disposed) return;
 
     final starredOpen = t.open.where((x) => x.isTop3).toList();
@@ -181,6 +192,8 @@ class TodayViewModel extends ChangeNotifier {
       topDone = done.length;
     }
     reelDay = r;
+    focusRun = run;
+    focusDay = sessions;
     habitList = h.where((x) => x.dueToday).toList();
     habitCount = h.length;
     weekDone = h.fold(0, (n, x) => n + x.weekDone);

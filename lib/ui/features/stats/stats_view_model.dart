@@ -22,13 +22,17 @@ enum Metric {
   reels('Reels'),
   screen('Screen time'),
   habits('Habits'),
-  tasks('Tasks');
+  tasks('Tasks'),
+  focus('Focus');
 
   const Metric(this.label);
   final String label;
 
   /// For reels and screen time, less is better.
   bool get lowerIsBetter => this == Metric.reels || this == Metric.screen;
+
+  /// Its values are seconds.
+  bool get isTime => this == Metric.screen || this == Metric.focus;
 }
 
 enum AppFilter {
@@ -173,7 +177,7 @@ class StatsViewModel extends ChangeNotifier {
 
   // ---------------------------------------------------------------- derived numbers
 
-  /// Value of the current metric for one day. Screen time in seconds.
+  /// Value of the current metric for one day. Screen time and focus in seconds.
   int value(DayRecord r) => switch (metric) {
         Metric.reels => switch (appFilter) {
             AppFilter.all => r.reels.total,
@@ -183,6 +187,7 @@ class StatsViewModel extends ChangeNotifier {
         Metric.screen => r.screenSeconds,
         Metric.habits => r.habitsDone,
         Metric.tasks => r.tasksDone,
+        Metric.focus => r.focusSeconds,
       };
 
   /// The first day that counts for the current metric.

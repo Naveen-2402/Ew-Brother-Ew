@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press on the app icon: opens the focus timer (MainActivity.ACTION_OPEN_FOCUS). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="focus"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_focus"
+        android:shortcutShortLabel="@string/shortcut_focus"
+        android:shortcutLongLabel="@string/shortcut_focus_long">
+        <intent
+            android:action="com.ewbrother.app.OPEN_FOCUS"
+            android:targetPackage="com.ewbrother.app"
+            android:targetClass="com.ewbrother.app.MainActivity" />
+    </shortcut>
+</shortcuts>

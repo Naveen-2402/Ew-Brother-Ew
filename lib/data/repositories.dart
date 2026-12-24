@@ -756,6 +756,7 @@ class DayRecord {
     required this.habitsDone,
     required this.habitsTotal,
     required this.tasksDone,
+    required this.focusSeconds,
   });
 
   final String date;
@@ -767,6 +768,9 @@ class DayRecord {
   /// are gone; days use each habit's current weekdays; paused days left out).
   final int habitsTotal;
   final int tasksDone;
+
+  /// Time in focus sessions, given-up ones included.
+  final int focusSeconds;
 }
 
 /// Read-only queries over any date range for the Stats/history screen.
@@ -785,6 +789,7 @@ class HistoryRepository {
     final screen = await _usage.totals(days);
     final habitsDone = await _habits.doneCounts(days);
     final tasks = await _tasksDone(days, resetHour);
+    final focus = await _focusSeconds(days, resetHour);
     final pauses = await _habits._pauses();
     final habits = (await _db.db.query('habits', where: 'is_active = 1'))
         .map((r) => Habit.fromRow(r, pauses: pauses[r['id'] as int] ?? const []))
@@ -801,6 +806,7 @@ class HistoryRepository {
             return habits.where((h) => (h.createdAt?.isBefore(end) ?? true) && h.dueOn(d)).length;
           }(),
           tasksDone: tasks[d] ?? 0,
+          focusSeconds: focus[d] ?? 0,
         ),
     ];
   }
@@ -818,6 +824,24 @@ class HistoryRepository {
     for (final r in rows) {
       final key = LogicalDay.keyFor(DateTime.fromMillisecondsSinceEpoch(r['done_at'] as int), resetHour);
       out[key] = (out[key] ?? 0) + 1;
+    }
+    return out;
+  }
+
+  /// A focus session belongs to the day it started on.
+  Future<Map<String, int>> _focusSeconds(List<String> days, int resetHour) async {
+    final start = LogicalDay.startOf(days.first, resetHour).millisecondsSinceEpoch;
+    final end = LogicalDay.startOf(days.last, resetHour).add(const Duration(days: 1)).millisecondsSinceEpoch;
+    final rows = await _db.db.query(
+      'focus_log',
+      columns: ['started_at', 'minutes'],
+      where: 'kind = 0 AND started_at >= ? AND started_at < ?',
+      whereArgs: [start, end],
+    );
+    final out = <String, int>{};
+    for (final r in rows) {
+      final key = LogicalDay.keyFor(DateTime.fromMillisecondsSinceEpoch(r['started_at'] as int), resetHour);
+      out[key] = (out[key] ?? 0) + (r['minutes'] as int) * 60;
     }
     return out;
   }
@@ -863,7 +887,7 @@ class HistoryRepository {
     return [for (final r in rows) r['title'] as String];
   }
 
-  /// First day the app actually tracked something (a reel, a habit tick or a finished task).
+  /// First day the app actually tracked something (a reel, a habit tick, a finished task or a focus session).
   /// Screen-time backfill rows from before install don't count, so averages aren't diluted.
   Future<String?> firstDay(int resetHour) async {
     final r = await _db.db.rawQuery(
@@ -873,7 +897,10 @@ class HistoryRepository {
       'UNION ALL SELECT MIN(date) FROM habit_logs WHERE done = 1)',
     );
     var first = r.first['d'] as String?;
-    final t = await _db.db.rawQuery('SELECT MIN(done_at) AS t FROM task_log');
+    final t = await _db.db.rawQuery(
+      'SELECT MIN(t) AS t FROM (SELECT MIN(done_at) AS t FROM task_log '
+      'UNION ALL SELECT MIN(started_at) FROM focus_log WHERE kind = 0 AND state > 0)',
+    );
     final ms = t.first['t'] as int?;
     if (ms != null) {
       final k = LogicalDay.keyFor(DateTime.fromMillisecondsSinceEpoch(ms), resetHour);

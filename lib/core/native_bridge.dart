@@ -120,7 +120,7 @@ class NativeBridge {
   /// Tell the service, alarms, widget and status notification that settings changed.
   Future<void> settingsChanged() => _call('settingsChanged');
 
-  /// What the home screen widget opened the app for ("addTask"), handed out once; null if nothing.
+  /// What the app was opened for from outside ("addTask", "openFocus"), handed out once; null if nothing.
   Future<String?> takeLaunchAction() async {
     try {
       return await _channel.invokeMethod<String>('takeLaunchAction');
@@ -133,6 +133,14 @@ class NativeBridge {
 
   /// Tasks/habits changed: refresh widget and reminder alarms.
   Future<void> dataChanged() => _call('dataChanged');
+
+  /// Focus timer. The native side runs it (FocusTimer.kt); each call returns once it's stored.
+  Future<void> focusStart(int minutes, int? taskId) => _call('focusStart', {'minutes': minutes, 'taskId': taskId});
+  Future<void> focusBreak() => _call('focusBreak');
+  Future<void> focusStop() => _call('focusStop');
+
+  /// Ends the session or break whose time is up (the end alarm does the same).
+  Future<void> focusCheck() => _call('focusCheck');
 
   /// Foreground seconds per app between [start] and [end].
   Future<List<({String package, String label, int seconds})>> usage(

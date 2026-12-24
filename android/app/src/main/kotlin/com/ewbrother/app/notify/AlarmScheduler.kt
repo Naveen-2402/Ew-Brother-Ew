@@ -26,11 +26,13 @@ object AlarmScheduler {
     const val KIND_TASK = "task"
     const val KIND_DAY = "day"
     const val KIND_ALERT = "alert"
+    const val KIND_TIMER = "timer"
 
     private const val REQ_MORNING = 10
     private const val REQ_EVENING = 11
     private const val REQ_WEEKLY = 12
     private const val REQ_DAY = 13
+    private const val REQ_TIMER = 14
     private const val REQ_HABIT_BASE = 2000
     private const val REQ_ALERT_BASE = 600_000
     private const val REQ_TASK_BASE = 1_000_000
@@ -89,7 +91,17 @@ object AlarmScheduler {
             alerts.add(id.toString())
         }
         store.set(Keys.ALARM_ALERT_IDS, Store.toJson(alerts))
+
+        scheduleTimer(ctx, store)
     }
+
+    /**
+     * The end of the running focus session or break, as an alarm clock: a plain exact alarm may be
+     * held back up to 9 minutes in Doze, which a 5-minute break can't afford. One whose end has
+     * passed goes off at once.
+     */
+    fun scheduleTimer(ctx: Context, store: Store) =
+        set(ctx, REQ_TIMER, KIND_TIMER, 0, store.timer()?.end, clock = true)
 
     /**
      * Repeat reminder (every > 0, until set): every [Store.TaskReminder.every] minutes from the

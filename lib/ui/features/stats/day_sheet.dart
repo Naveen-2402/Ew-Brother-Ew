@@ -8,7 +8,7 @@ import '../../app_controller.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 
-/// Everything about one day: reels split, screen time, habits ticked, tasks finished, top apps.
+/// Everything about one day: reels split, screen time, focus time, habits ticked, tasks finished, top apps.
 Future<void> showDaySheet(BuildContext context, DayRecord record) {
   final history = context.read<HistoryRepository>();
   final usage = context.read<UsageRepository>();
@@ -99,6 +99,10 @@ class _DayDetailState extends State<_DayDetail> {
             ],
           ),
         ),
+        if (r.focusSeconds > 0) ...[
+          const _Heading('Focus'),
+          Text('${formatDuration(r.focusSeconds)} in focus sessions', style: context.type.bodyLarge),
+        ],
         FutureBuilder<_DayExtras>(
           future: _future,
           builder: (context, snap) {

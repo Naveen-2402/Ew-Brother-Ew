@@ -22,6 +22,7 @@ import com.ewbrother.app.data.Store
 import com.ewbrother.app.detect.DetectionRules
 import com.ewbrother.app.detect.ReelDetector
 import com.ewbrother.app.notify.AlarmScheduler
+import com.ewbrother.app.notify.FocusTimer
 import com.ewbrother.app.notify.Notifier
 import com.ewbrother.app.overlay.Bubble
 import com.ewbrother.app.overlay.OverlayStyle
@@ -30,7 +31,8 @@ import com.ewbrother.app.widget.TodayWidget
 import java.util.Calendar
 
 /**
- * F1 counter, F2 pause, F3 daily limit, floating bubble, F9 smart interrupt, F10 focus mode.
+ * F1 counter, F2 pause, F3 daily limit, floating bubble, F9 smart interrupt, F10 focus mode,
+ * focus timer blocking.
  *
  * Speed: counts are kept in memory, so the pause decision and overlay happen on the event
  * thread in a few ms; database writes go to a background thread.
@@ -198,6 +200,7 @@ class EwAccessibilityService : AccessibilityService() {
             if (hourChanged) computeDayEnd()
             ensureToday(trustedNow())
         }
+        if (timerGate && !timerRunning(trustedNow())) screen.dismiss() // session over: the app opens again
         scheduleFocusCheck()
         startPagerPoll() // monitor switched on/off
         if (!on(Keys.MONITOR_ON) || !on(Keys.BUBBLE_ON)) {
@@ -373,6 +376,7 @@ class EwAccessibilityService : AccessibilityService() {
      * restarted timer. Instagram's scroll-event counting is left as it is.
      */
     private fun afterOverlayClosed() {
+        timerGate = false
         if (isReelApp(foreground)) dbg("overlay closed in ${short(foreground)}")
         foreground?.let { detector.resetPoll(it) }
         startPagerPoll()
@@ -610,12 +614,43 @@ class EwAccessibilityService : AccessibilityService() {
         )
     }
 
+    private fun appLabel(pkg: String): String = try {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (e: Exception) {
+        pkg
+    }
+
+    /** The gate on screen is the focus timer's. */
+    private var timerGate = false
+
+    /** The focus timer's gate. Giving up is possible, after a 10-second wait to think about it. */
+    private fun showTimerGate(pkg: String) {
+        val label = appLabel(pkg)
+        val end = timerEnd()
+        val left = ((end - trustedNow() + 59_999) / 60_000).coerceAtLeast(1)
+        screen.show(
+            ScreenOverlay.Spec(
+                headline = "You're focusing till ${Notifier.clock(end)}",
+                lines = listOf("$left min left. $label can wait."),
+                totalMs = GIVE_UP_WAIT_MS,
+                remainingMs = GIVE_UP_WAIT_MS,
+                primary = "Give up the session",
+                secondary = "Close $label",
+                calm = true,
+                onPrimary = {
+                    settings = settings + (Keys.TIMER_BLOCK_UNTIL to "0")
+                    val app = applicationContext
+                    Store.runIo { FocusTimer.stop(app) }
+                },
+                onSecondary = { goHome() },
+            )
+        )
+        timerGate = true // after show(), which closes (and resets) whatever was up before
+    }
+
     private fun showFocusGate(pkg: String) {
-        val label = try {
-            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-        } catch (e: Exception) {
-            pkg
-        }
+        if (timerBlocks(pkg, trustedNow())) return showTimerGate(pkg)
+        val label = appLabel(pkg)
         screen.show(
             ScreenOverlay.Spec(
                 headline = "Focus time till ${settings[Keys.FOCUS_END] ?: ""}",
@@ -702,7 +737,7 @@ class EwAccessibilityService : AccessibilityService() {
 
     private fun scheduleFocusCheck() {
         mainHandler.removeCallbacks(focusCheck)
-        if (on(Keys.FOCUS_ON)) mainHandler.postDelayed(focusCheck, FOCUS_CHECK_MS)
+        if (on(Keys.FOCUS_ON) || timerRunning(trustedNow())) mainHandler.postDelayed(focusCheck, FOCUS_CHECK_MS)
     }
 
     /**
@@ -785,7 +820,7 @@ class EwAccessibilityService : AccessibilityService() {
 
     private fun total() = counts.values.sum()
 
-    private fun limit() = (settings[Keys.LIMIT_REELS]?.toIntOrNull() ?: 100).coerceAtLeast(1)
+    private fun limit() = Store.limit(settings, day)
 
     private fun limitReached() = on(Keys.LIMIT_ON) && total() >= limit()
 
@@ -861,8 +896,18 @@ class EwAccessibilityService : AccessibilityService() {
         else -> "${h - 12} PM"
     }
 
-    /** Focus mode: inside the daily window, app is in the list, no active override. */
+    /** End of the focus session that blocks apps, 0 = none (its switch is off, or nothing runs). */
+    private fun timerEnd() = settings[Keys.TIMER_BLOCK_UNTIL]?.toLongOrNull() ?: 0L
+
+    private fun timerRunning(now: Long) = now < timerEnd()
+
+    /** Focus timer with blocking on: Instagram, YouTube and focus mode's apps stay closed. */
+    private fun timerBlocks(pkg: String, now: Long) =
+        timerRunning(now) && (isReelApp(pkg) || pkg in Store.jsonList(settings[Keys.FOCUS_APPS]))
+
+    /** The focus timer, or focus mode: inside the daily window, app is in the list, no active override. */
     private fun focusBlocks(pkg: String, now: Long): Boolean {
+        if (timerBlocks(pkg, now)) return true
         if (!on(Keys.FOCUS_ON)) return false
         val apps = Store.jsonList(settings[Keys.FOCUS_APPS])
         if (pkg !in apps) return false
@@ -946,6 +991,7 @@ class EwAccessibilityService : AccessibilityService() {
         private const val TAG = "EwBrother"
         private const val LIMIT_PAUSE_MS = 30_000L
         private const val FOCUS_CHECK_MS = 15_000L
+        private const val GIVE_UP_WAIT_MS = 10_000L
         private const val FRONT_CHECK_MS = 800L
         private const val OVERLAY_WAIT_MS = 1_000L
         private const val SRC_SCROLL = "scroll"

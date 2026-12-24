@@ -22,6 +22,7 @@ import com.ewbrother.app.data.Store
 import com.ewbrother.app.notify.AlarmScheduler
 import com.ewbrother.app.notify.AlertActivity
 import com.ewbrother.app.notify.AlertService
+import com.ewbrother.app.notify.FocusTimer
 import com.ewbrother.app.notify.Notifier
 import com.ewbrother.app.service.EwAccessibilityService
 import com.ewbrother.app.usage.UsageReader
@@ -82,6 +83,7 @@ class MainActivity : FlutterActivity() {
             ACTION_OPEN_TASKS -> "openTasks"
             ACTION_OPEN_HABITS -> "openHabits"
             ACTION_OPEN_REVIEW -> "openReview"
+            ACTION_OPEN_FOCUS -> "openFocus"
             else -> return false
         }
         // Reopened from Recents: the old widget intent comes back; don't act on it again.
@@ -214,6 +216,15 @@ class MainActivity : FlutterActivity() {
                 }
                 result.success(true)
             }
+            // Focus timer: answered once done, so the app reads the new state right after.
+            "focusStart" -> {
+                val minutes = (call.argument<Number>("minutes") ?: 25).toInt()
+                val taskId = call.argument<Number>("taskId")?.toLong()
+                onIo(result) { FocusTimer.start(applicationContext, minutes, taskId) }
+            }
+            "focusBreak" -> onIo(result) { FocusTimer.startBreak(applicationContext) }
+            "focusStop" -> onIo(result) { FocusTimer.stop(applicationContext) }
+            "focusCheck" -> onIo(result) { FocusTimer.check(applicationContext) }
             "usage" -> {
                 val start = (call.argument<Number>("start") ?: 0).toLong()
                 val end = (call.argument<Number>("end") ?: System.currentTimeMillis()).toLong()
@@ -258,6 +269,15 @@ class MainActivity : FlutterActivity() {
                 startForBackup(i, REQ_IMPORT, result)
             }
             else -> result.notImplemented()
+        }
+    }
+
+    /** Runs [block] on the IO thread, then answers Flutter (also when it failed; that is logged). */
+    private fun onIo(result: MethodChannel.Result, block: () -> Unit) = Store.runIo {
+        try {
+            block()
+        } finally {
+            main.post { result.success(true) }
         }
     }
 
@@ -475,6 +495,9 @@ class MainActivity : FlutterActivity() {
 
         /** The Sunday summary notification: opens the week's review screen. */
         const val ACTION_OPEN_REVIEW = "com.ewbrother.app.OPEN_REVIEW"
+
+        /** Focus timer notifications, the Focus tile and the app shortcut (res/xml/shortcuts.xml). */
+        const val ACTION_OPEN_FOCUS = "com.ewbrother.app.OPEN_FOCUS"
         private const val REQ_EXPORT = 41
         private const val REQ_IMPORT = 42
         private const val REQ_NOTIF = 7

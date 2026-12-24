@@ -12,6 +12,7 @@ import '../../core/widgets/brain_mood.dart';
 import '../../core/widgets/celebrate.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/mascot.dart';
+import '../focus/focus_card.dart';
 import '../habits/habit_editor.dart';
 import '../settings/permissions_screen.dart';
 import '../settings/settings_screen.dart';
@@ -96,6 +97,7 @@ class TodayScreen extends StatelessWidget {
             if (vm.freshStart != null) _FreshStart(line: vm.freshStart!, onClose: vm.closeFreshStart),
             FadeSlideIn(child: _ReelBlock(vm: vm)),
             FadeSlideIn(index: 1, child: _Figures(vm: vm)),
+            if (vm.loaded) FadeSlideIn(index: 2, child: FocusCard(run: vm.focusRun, today: vm.focusDay)),
             SectionTitle(
               'Top 3 today',
               trailing: TextButton(
@@ -373,7 +375,7 @@ class _ReelBlock extends StatelessWidget {
               _AppCount(color: c.shorts, label: 'Shorts', value: vm.reelDay.youtube),
               const Spacer(),
               Text(
-                s.limitOn ? 'limit ${s.limitReels}' : 'no limit',
+                s.limitOn ? 'limit ${s.limitToday}' : 'no limit',
                 style: context.type.labelMedium,
               ),
             ],
@@ -497,7 +499,7 @@ class _Figures extends StatelessWidget {
     final s = vm.settings;
     final score = vm.score;
     final scoreColor = score >= 70 ? c.good : (score >= 40 ? c.warn : c.bad);
-    final left = s.limitReels - vm.reelDay.total;
+    final left = s.limitToday - vm.reelDay.total;
     Widget rule() => Container(width: 1, height: 34, color: c.surfaceHigh);
 
     return Container(

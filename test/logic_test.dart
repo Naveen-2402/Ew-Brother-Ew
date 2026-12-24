@@ -1,5 +1,7 @@
 import 'package:ew_brother_ew/core/format.dart';
 import 'package:ew_brother_ew/core/logical_day.dart';
+import 'package:ew_brother_ew/domain/focus.dart';
+import 'package:ew_brother_ew/domain/library.dart';
 import 'package:ew_brother_ew/domain/messages.dart';
 import 'package:ew_brother_ew/domain/milestones.dart';
 import 'package:ew_brother_ew/domain/models.dart';
@@ -206,6 +208,99 @@ void main() {
       final r = newMilestones([status(2, 50)], {});
       expect(milestoneText(r.fresh.single).title, '50 times');
       expect(milestoneText(const Milestone(habit: 'Walk', n: 7, streak: true)).title, '7 days in a row');
+    });
+  });
+
+  group('Focus timer', () {
+    test('every 4th session of the day earns a long break, 30 min at most', () {
+      expect(breakMinutes(5, 0), 5);
+      expect(breakMinutes(5, 3), 5);
+      expect(breakMinutes(5, 4), 15);
+      expect(breakMinutes(5, 5), 5);
+      expect(breakMinutes(15, 8), 30);
+    });
+
+    test('the dial runs from 5 to 120 in steps of 5, and back again', () {
+      expect(minutesAt(-1), 5);
+      expect(minutesAt(0), 5);
+      expect(minutesAt(1), 120);
+      expect(minutesAt(2), 120);
+      for (var m = minFocus; m <= maxFocus; m += focusStep) {
+        expect(minutesAt(dialOf(m)), m);
+      }
+    });
+
+    test('countdown text', () {
+      expect(formatCountdown(const Duration(minutes: 25)), '25:00');
+      expect(formatCountdown(const Duration(seconds: 9, milliseconds: 200)), '0:10');
+      expect(formatCountdown(const Duration(hours: 1, minutes: 5, seconds: 3)), '1:05:03');
+      expect(formatCountdown(Duration.zero), '0:00');
+    });
+
+    test('progress and time left stop at the end', () {
+      final start = DateTime(2026, 12, 24, 21);
+      final run = FocusRun(id: 1, isBreak: false, start: start, end: start.add(const Duration(minutes: 20)));
+      expect(run.progress(start.add(const Duration(minutes: 5))), 0.25);
+      expect(run.progress(start.add(const Duration(hours: 1))), 1);
+      expect(run.left(start.add(const Duration(hours: 1))), Duration.zero);
+    });
+  });
+
+  group('Library', () {
+    Book book(int id, DateTime start, {int pages = 25, bool finished = true, String? title}) =>
+        Book(id: id, start: start, planned: 25, pages: pages, finished: finished, title: title);
+
+    test('a book is named after its task, or its time', () {
+      expect(book(1, DateTime(2026, 12, 24, 19), title: 'Tax papers').name, 'Tax papers');
+      expect(book(1, DateTime(2026, 12, 24, 19)).name, 'Thursday evening');
+    });
+
+    test('only finished sessions earn points, one for 5 minutes', () {
+      expect(book(1, DateTime(2026, 12, 24)).points, 5);
+      expect(book(1, DateTime(2026, 12, 24), pages: 12, finished: false).points, 0);
+      expect(sessionPoints(9), 1);
+    });
+
+    test('rooms open in order and share out the books', () {
+      expect(LibraryRoom.current(0), LibraryRoom.hall);
+      expect(LibraryRoom.current(10), LibraryRoom.courtyard);
+      expect(LibraryRoom.current(500), LibraryRoom.stars);
+      final books = [for (var i = 0; i < 34; i++) book(i, DateTime(2026, 12, 24))];
+      expect(LibraryRoom.hall.shelf(books).length, 10);
+      expect(LibraryRoom.courtyard.shelf(books).length, 20);
+      expect(LibraryRoom.swing.shelf(books).length, 4);
+      expect(LibraryRoom.stars.shelf(books), isEmpty);
+      expect(LibraryRoom.hall.line(9), '1 more book opens the next room');
+      expect(LibraryRoom.courtyard.line(7), 'Opens with book 10. 3 to go.');
+      expect(LibraryRoom.hall.readers(0), 1);
+      expect(LibraryRoom.hall.readers(10), 3);
+      expect(LibraryRoom.stars.readers(10), 0);
+    });
+
+    test('weeks run Monday to Sunday, the newest first; 2 AM still belongs to the day before', () {
+      final weeks = bookWeeks([
+        book(1, DateTime(2026, 12, 9, 20)),
+        book(2, DateTime(2026, 12, 20, 20)),
+        book(3, DateTime(2026, 12, 21, 2)), // Monday night: still Sunday the 20th
+        book(4, DateTime(2026, 12, 21, 9)),
+      ], '2026-12-24', 4);
+      expect([for (final w in weeks) w.label], ['This week', 'Last week', '7–13 Dec']);
+      expect([for (final w in weeks) w.books.length], [1, 2, 1]);
+      expect(weeks[1].pages, 50);
+    });
+
+    test('daylight', () {
+      expect(daylight(DateTime(2026, 12, 24, 12)), 1);
+      expect(daylight(DateTime(2026, 12, 24, 23)), 0);
+      expect(daylight(DateTime(2026, 12, 24, 6)), 0.5);
+    });
+
+    test('reels earned by focusing count for that day only', () {
+      final today = LogicalDay.keyFor(DateTime.now(), 4);
+      AppSettings s(String bonus) => AppSettings({'limit_reels': '100', 'limit_bonus': bonus});
+      expect(s('$today:20').limitToday, 120);
+      expect(s('2020-01-01:20').limitToday, 100);
+      expect(s('').limitToday, 100);
     });
   });
 }

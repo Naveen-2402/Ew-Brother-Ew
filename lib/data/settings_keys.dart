@@ -20,6 +20,13 @@ class SettingsKeys {
   static const focusStart = 'focus_start';
   static const focusEnd = 'focus_end';
   static const focusApps = 'focus_apps';
+  static const timerMinutes = 'timer_minutes';
+  static const timerBreak = 'timer_break';
+  static const timerAuto = 'timer_auto';
+  static const timerBlock = 'timer_block';
+  static const timerSeen = 'timer_seen';
+  static const earnReels = 'earn_reels';
+  static const limitBonus = 'limit_bonus';
   static const statusNotifOn = 'status_notif_on';
   static const morningOn = 'morning_on';
   static const morningTime = 'morning_time';

@@ -97,7 +97,7 @@ class StatsScreen extends StatelessWidget {
   }
 }
 
-String _fmt(StatsViewModel vm, int v) => vm.metric == Metric.screen ? formatDuration(v) : '$v';
+String _fmt(StatsViewModel vm, int v) => vm.metric.isTime ? formatDuration(v) : '$v';
 
 Color _metricColor(EwColors c, StatsViewModel vm) => switch (vm.metric) {
       Metric.reels => switch (vm.appFilter) {
@@ -108,6 +108,7 @@ Color _metricColor(EwColors c, StatsViewModel vm) => switch (vm.metric) {
       Metric.screen => c.text,
       Metric.habits => c.good,
       Metric.tasks => c.warn,
+      Metric.focus => c.shorts,
     };
 
 bool _beforeTracking(StatsViewModel vm, DayRecord r) => !vm.isTracked(r);
@@ -440,9 +441,8 @@ class _HistoryChart extends StatelessWidget {
     }
     final n = buckets.length;
     final last = n - 1;
-    final isScreen = vm.metric == Metric.screen;
     int sum(List<DayRecord> b) => b.fold(0, (s, r) => s + vm.value(r));
-    double y(List<DayRecord> b) => isScreen ? sum(b) / 3600 : sum(b).toDouble();
+    double y(List<DayRecord> b) => vm.metric.isTime ? sum(b) / 3600 : sum(b).toDouble();
 
     final maxV = buckets.fold<double>(0, (m, b) => math.max(m, y(b)));
     final fallback = switch (vm.metric) {
@@ -450,6 +450,7 @@ class _HistoryChart extends StatelessWidget {
       Metric.screen => 4.0,
       Metric.habits => math.max(1, records.last.habitsTotal).toDouble(),
       Metric.tasks => 5.0,
+      Metric.focus => 1.0,
     };
     final maxY = maxV == 0 ? fallback : maxV * 1.15;
     final step = (n / 7).ceil();

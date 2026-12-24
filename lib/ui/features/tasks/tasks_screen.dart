@@ -254,7 +254,8 @@ class _TaskTile extends StatelessWidget {
 
 /// One line under every task, icons only (no emojis). Open tasks, in amber, in this order:
 /// the reminder (if still to come), the day a scheduled task starts, a daily task's run, or how
-/// long a one-off task has been open (hourglass from a week). Done today: when, in grey.
+/// long a one-off task has been open (hourglass from a week); then the time focused on it.
+/// Done today: when, in grey.
 /// A link ends the line as a chip with its site name; tap copies it.
 class _InfoLine extends StatelessWidget {
   const _InfoLine({required this.task, required this.vm});
@@ -265,7 +266,9 @@ class _InfoLine extends StatelessWidget {
   List<(IconData, String)> _parts() {
     final t = task;
     final done = t.doneAt;
-    if (t.isDone && done != null) return [(Icons.check_circle_outline_rounded, 'Done ${formatTime(done)}')];
+    final minutes = vm.focused[t.id];
+    final focused = [if (minutes != null) (Icons.nightlight_outlined, '${formatDuration(minutes * 60)} focused')];
+    if (t.isDone && done != null) return [(Icons.check_circle_outline_rounded, 'Done ${formatTime(done)}'), ...focused];
     final today = vm.app.today;
     final scheduled = t.scheduledAfter(today);
     final out = <(IconData, String)>[];
@@ -287,6 +290,7 @@ class _InfoLine extends StatelessWidget {
       final days = t.daysOpen(today, vm.app.settings.dayResetHour);
       out.add((days >= Task.oldAfterDays ? Icons.hourglass_bottom_rounded : Icons.schedule_rounded, formatTaskAge(days)));
     }
+    out.addAll(focused);
     return out;
   }
 

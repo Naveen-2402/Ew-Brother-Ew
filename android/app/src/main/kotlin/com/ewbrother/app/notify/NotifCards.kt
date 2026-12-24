@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import com.ewbrother.app.R
@@ -52,6 +53,20 @@ object NotifCards {
         b.setStyle(Notification.DecoratedCustomViewStyle())
             .setCustomContentView(small(ctx, card))
             .setCustomBigContentView(big(ctx, card))
+    }
+
+    /**
+     * The focus timer while it runs: the night village (daylight for a break) with a large
+     * countdown. Collapsed, Android's own header counts down.
+     */
+    fun countdown(ctx: Context, b: Notification.Builder, isBreak: Boolean, title: String, till: String, leftMs: Long) {
+        val v = RemoteViews(ctx.packageName, R.layout.notif_focus)
+        v.setImageViewResource(R.id.n_art, if (isBreak) R.drawable.notif_art_day else R.drawable.notif_art_night)
+        v.setTextViewText(R.id.n_title, title)
+        v.setTextViewText(R.id.n_sub, till)
+        v.setChronometerCountDown(R.id.n_clock, true)
+        v.setChronometer(R.id.n_clock, SystemClock.elapsedRealtime() + leftMs, null, true)
+        b.setStyle(Notification.DecoratedCustomViewStyle()).setCustomBigContentView(v)
     }
 
     private fun small(ctx: Context, card: Card): RemoteViews {

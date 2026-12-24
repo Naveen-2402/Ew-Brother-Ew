@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Break countdown notification: the same village by day. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="330dp"
+    android:height="112dp"
+    android:viewportWidth="330"
+    android:viewportHeight="112">
+    <group>
+        <clip-path android:pathData="M16,0 H314 A16,16 0,0 1,330 16 V96 A16,16 0,0 1,314 112 H16 A16,16 0,0 1,0 96 V16 A16,16 0,0 1,16 0 z" />
+        <path android:pathData="M0,0 H330 V112 H0 z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="0" android:startY="0" android:endX="0" android:endY="92" android:type="linear">
+                    <item android:offset="0" android:color="#17496F" />
+                    <item android:offset="0.65" android:color="#2F7796" />
+                    <item android:offset="1" android:color="#C9B98F" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#1AFFE6A8" android:pathData="M236,28 a26,26 0,1 0,52 0 a26,26 0,1 0,-52 0 z" />
+        <path android:fillColor="#26FFE6A8" android:pathData="M243,28 a19,19 0,1 0,38 0 a19,19 0,1 0,-38 0 z" />
+        <path android:fillColor="#FFE6A8" android:pathData="M249,28 a13,13 0,1 0,26 0 a13,13 0,1 0,-26 0 z" />
+        <path android:fillColor="#6F9AA2" android:pathData="M0,92 V76 C40,70 70,60 110,66 C150,72 170,78 210,70 C250,62 280,52 330,62 V92 z" />
+        <path android:fillColor="#4F7F76" android:pathData="M0,92 V84 C60,78 110,84 170,82 C230,80 280,72 330,78 V92 z" />
+        <path android:fillColor="#2E4433" android:pathData="M0,94 V89 H330 V94 z" />
+        <path android:fillColor="#EBD9B4" android:pathData="M208,89 V74 H252 V89 z M216,73 V64 H244 V73 z" />
+        <path android:fillColor="#B9583A" android:pathData="M203,75 L209,69 H251 L257,75 z M212,65 L220,56 H240 L248,65 z" />
+        <path android:fillColor="#5B4A48" android:pathData="M212,77 h5 v7 h-5 z M220,77 h5 v7 h-5 z M235,77 h5 v7 h-5 z M243,77 h5 v7 h-5 z M227.5,77 h5 v12 h-5 z M220,66.5 h5 v5 h-5 z M227.5,66.5 h5 v5 h-5 z M235,66.5 h5 v5 h-5 z" />
+        <path android:strokeColor="#2E4433" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M300,90 Q301,66 293,48" />
+        <path android:strokeColor="#2E4433" android:strokeWidth="2.6" android:strokeLineCap="round" android:pathData="M293,48 Q284,42 277,51 M293,48 Q283,49 281,60 M293,48 Q288,36 279,39 M293,48 Q297,36 306,39 M293,48 Q303,42 310,51 M293,48 Q302,50 304,60" />
+        <path android:fillColor="#2A6478" android:pathData="M0,94 H330 V112 H0 z" />
+        <path android:fillColor="#99FFF1CF" android:pathData="M250,97 h24 v1.4 h-24 z M244,101 h20 v1.4 h-20 z M256,105 h26 v1.4 h-26 z M248,109 h16 v1.4 h-16 z" />
+    </group>
+</vector>

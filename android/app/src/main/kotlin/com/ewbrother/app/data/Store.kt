@@ -469,6 +469,91 @@ class Store(context: Context) {
         db.insert("focus_sessions", null, cv)
     }
 
+    /** The running focus session or break. [title]: its task's (null = no task). */
+    data class Timer(val id: Long, val isBreak: Boolean, val title: String?, val start: Long, val end: Long) {
+        val minutes: Int get() = ((end - start) / 60_000L).toInt()
+    }
+
+    fun timer(): Timer? =
+        db.rawQuery(
+            "SELECT id, kind, title, started_at, ends_at FROM focus_log WHERE state = 0 ORDER BY id DESC LIMIT 1",
+            null,
+        ).use { c ->
+            if (!c.moveToFirst()) {
+                null
+            } else {
+                Timer(c.getLong(0), c.getInt(1) == 1, if (c.isNull(2)) null else c.getString(2), c.getLong(3), c.getLong(4))
+            }
+        }
+
+    /**
+     * Starts one, in place of whatever was still running (a break being skipped). Whatever comes
+     * next also answers the last finished session, so the app stops showing it as just done.
+     */
+    fun startTimer(isBreak: Boolean, taskId: Long?, start: Long, end: Long) {
+        val d = db
+        d.beginTransaction()
+        try {
+            d.delete("focus_log", "state = 0", null)
+            d.execSQL(
+                "INSERT OR REPLACE INTO settings(key, value) " +
+                    "SELECT ?, COALESCE(MAX(id), 0) FROM focus_log WHERE kind = 0",
+                arrayOf(Keys.TIMER_SEEN),
+            )
+            val cv = ContentValues()
+            cv.put("kind", if (isBreak) 1 else 0)
+            cv.put("task_id", taskId)
+            if (taskId != null) {
+                d.rawQuery("SELECT title FROM tasks WHERE id = ?", arrayOf(taskId.toString())).use { c ->
+                    if (c.moveToFirst()) cv.put("title", c.getString(0))
+                }
+            }
+            cv.put("started_at", start)
+            cv.put("ends_at", end)
+            d.insertOrThrow("focus_log", null, cv)
+            d.setTransactionSuccessful()
+        } finally {
+            d.endTransaction()
+        }
+    }
+
+    /** false when it had already ended (so the bell and the next part happen once). */
+    fun endTimer(id: Long, finished: Boolean, minutes: Int): Boolean {
+        val cv = ContentValues()
+        cv.put("state", if (finished) 1 else 2)
+        cv.put("minutes", minutes)
+        return db.update("focus_log", cv, "id = ? AND state = 0", arrayOf(id.toString())) > 0
+    }
+
+    fun dropTimer(id: Long): Boolean = db.delete("focus_log", "id = ? AND state = 0", arrayOf(id.toString())) > 0
+
+    /** Finished sessions and all minutes focused (given-up ones too) since [from]. */
+    fun focusSince(from: Long): Pair<Int, Int> =
+        db.rawQuery(
+            "SELECT COALESCE(SUM(state = 1), 0), COALESCE(SUM(minutes), 0) FROM focus_log " +
+                "WHERE kind = 0 AND state > 0 AND started_at >= ?",
+            arrayOf(from.toString()),
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) to c.getInt(1) else 0 to 0 }
+
+    /** "Earn your reels": adds to today's limit for a finished session. Returns how many (0 = off). */
+    fun earnReels(): Int {
+        val n = get(Keys.EARN_REELS).toIntOrNull() ?: 0
+        if (n <= 0 || get(Keys.LIMIT_ON) != "1") return 0
+        val today = today()
+        set(Keys.LIMIT_BONUS, "$today:${bonus(get(Keys.LIMIT_BONUS), today) + n}")
+        return n
+    }
+
+    /** Length of the last finished session, and its task while that is still open. */
+    fun lastFocus(): Pair<Int, Long?> =
+        db.rawQuery(
+            "SELECT f.minutes, t.id FROM focus_log f LEFT JOIN tasks t ON t.id = f.task_id AND t.is_done = 0 " +
+                "WHERE f.kind = 0 AND f.state = 1 ORDER BY f.id DESC LIMIT 1",
+            null,
+        ).use { c ->
+            if (c.moveToFirst()) c.getInt(0) to (if (c.isNull(1)) null else c.getLong(1)) else 25 to null
+        }
+
     // ---------- backup ----------
 
     /** Flush WAL into the main file so a plain file copy is a complete backup. */
@@ -504,6 +589,13 @@ class Store(context: Context) {
 
         /** Run on the IO thread and wait for the result. Never call from the IO thread itself. */
         fun <T> callIo(block: () -> T): T = io.submit(java.util.concurrent.Callable { block() }).get()
+
+        /** Today's limit: the one set, plus the reels earned by focusing on [day]. Same as Dart limitToday. */
+        fun limit(settings: Map<String, String>, day: String): Int =
+            (settings[Keys.LIMIT_REELS]?.toIntOrNull() ?: 100).coerceAtLeast(1) + bonus(settings[Keys.LIMIT_BONUS], day)
+
+        private fun bonus(raw: String?, day: String): Int =
+            if (raw != null && raw.startsWith("$day:")) raw.substringAfter(':').toIntOrNull() ?: 0 else 0
 
         fun jsonList(raw: String?): List<String> = try {
             val arr = JSONArray(raw ?: "[]")

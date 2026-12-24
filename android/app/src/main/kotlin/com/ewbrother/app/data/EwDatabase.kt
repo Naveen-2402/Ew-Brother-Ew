@@ -50,6 +50,8 @@ class EwDatabase private constructor(context: Context) :
                 8 -> createV8TaskNotes(db)
                 9 -> createV9HabitPauses(db)
                 10 -> createV10HabitWhy(db)
+                11 -> createV11FocusLog(db)
+                12 -> createV12Treats(db)
             }
         }
     }
@@ -257,6 +259,49 @@ class EwDatabase private constructor(context: Context) :
         addColumn(db, "habits", "why", "TEXT")
     }
 
+    /**
+     * v11: the focus timer's sessions, written only by notify/FocusTimer. kind 0 = focus, 1 = break;
+     * state 0 = running (one row at most), 1 = finished, 2 = given up. minutes = time really
+     * focused; title = the task's when it started, so its book keeps its name when the task goes.
+     * Breaks are deleted once over. Not the v1 table focus_sessions, which logs focus
+     * mode's daily windows. Not in REQUIRED_TABLES, so older backups still restore.
+     */
+    private fun createV11FocusLog(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS focus_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind INTEGER NOT NULL DEFAULT 0,
+                task_id INTEGER,
+                title TEXT,
+                started_at INTEGER NOT NULL,
+                ends_at INTEGER NOT NULL,
+                state INTEGER NOT NULL DEFAULT 0,
+                minutes INTEGER NOT NULL DEFAULT 0)"""
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_focus_log_started ON focus_log(started_at)")
+    }
+
+    /**
+     * v12: the user's own rewards (a jar each) and every time one was taken. Points earned come
+     * from focus_log and habit milestones; points spent = SUM(price) of treat_log, which keeps its
+     * own title and price so changing or removing a treat never changes the balance.
+     */
+    private fun createV12Treats(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS treats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                price INTEGER NOT NULL)"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS treat_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                price INTEGER NOT NULL,
+                taken_at INTEGER NOT NULL)"""
+        )
+    }
+
     private fun addColumn(db: SQLiteDatabase, table: String, column: String, type: String) {
         val exists = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
             var found = false
@@ -274,7 +319,7 @@ class EwDatabase private constructor(context: Context) :
 
     companion object {
         const val NAME = "focuspal.db"
-        const val VERSION = 10
+        const val VERSION = 12
 
         @Volatile
         private var instance: EwDatabase? = null

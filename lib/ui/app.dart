@@ -8,6 +8,7 @@ import '../core/native_bridge.dart';
 import 'app_controller.dart';
 import 'core/celebrations.dart';
 import 'core/theme.dart';
+import 'features/focus/focus_screen.dart';
 import 'features/habits/habits_screen.dart';
 import 'features/habits/habits_view_model.dart';
 import 'features/play/play_screen.dart';
@@ -106,6 +107,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
       'addTask' || 'openTasks' => 1,
       'openHabits' => 2,
       'openReview' => 0, // the Sunday summary: Today, with the week's review on top
+      'openFocus' => 0, // focus timer notifications, tile and app shortcut
       _ => null,
     };
     if (!mounted || tab == null) return;
@@ -113,6 +115,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
     Navigator.of(context).popUntil((r) => r.isFirst);
     _tab.value = tab;
     if (action == 'addTask') showQuickAddTask(context); // the same form as Tasks "+ New"
+    if (action == 'openFocus') openFocus(context);
     if (action == 'openReview') {
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewScreen()));
     }

@@ -351,6 +351,24 @@ class AppSettings {
   String get focusStart => _s(SettingsKeys.focusStart, '09:00');
   String get focusEnd => _s(SettingsKeys.focusEnd, '17:00');
   List<String> get focusApps => _list(SettingsKeys.focusApps);
+
+  /// Focus timer: last length used, short break, breaks and sessions start by themselves, and
+  /// Instagram, YouTube and [focusApps] closed while it runs (off by default).
+  int get timerMinutes => _i(SettingsKeys.timerMinutes, 25).clamp(5, 120);
+  int get timerBreak => _i(SettingsKeys.timerBreak, 5).clamp(5, 15);
+  bool get timerAuto => _b(SettingsKeys.timerAuto, false);
+  bool get timerBlock => _b(SettingsKeys.timerBlock, false);
+
+  /// Reels a finished focus session adds to today's limit (0 = off).
+  int get earnReels => _i(SettingsKeys.earnReels, 0).clamp(0, 20);
+
+  /// Today's limit with the reels earned by focusing ("yyyy-MM-dd:20"). Same as Store.limit in Kotlin.
+  int get limitToday {
+    final p = _s(SettingsKeys.limitBonus, '').split(':');
+    final earned = p.length == 2 && p[0] == LogicalDay.keyFor(DateTime.now(), dayResetHour);
+    return limitReels + (earned ? int.tryParse(p[1]) ?? 0 : 0);
+  }
+
   bool get statusNotifOn => _b(SettingsKeys.statusNotifOn, true);
   bool get morningOn => _b(SettingsKeys.morningOn, true);
   String get morningTime => _s(SettingsKeys.morningTime, '08:00');
@@ -382,5 +400,5 @@ class AppSettings {
   List<String> get extraReelIds => _list(SettingsKeys.extraReelIds);
 
   /// Limit used for colours and the score even when the hard limit is off.
-  int get softLimit => limitOn ? limitReels : 100;
+  int get softLimit => limitOn ? limitToday : 100;
 }

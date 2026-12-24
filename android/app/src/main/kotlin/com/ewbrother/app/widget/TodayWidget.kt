@@ -152,7 +152,7 @@ class TodayWidget : AppWidgetProvider() {
             val instagram = counts["instagram"]?.get(0) ?: 0
             val youtube = counts["youtube"]?.get(0) ?: 0
             val limitOn = settings[Keys.LIMIT_ON] == "1"
-            val limit = (settings[Keys.LIMIT_REELS]?.toIntOrNull() ?: 100).coerceAtLeast(1)
+            val limit = Store.limit(settings, today)
             val habits = store.habitsToday(today)
             return Data(
                 reels = counts.values.sumOf { it[0] },

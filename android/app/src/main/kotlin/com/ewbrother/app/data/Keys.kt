@@ -26,6 +26,14 @@ object Keys {
     const val FOCUS_APPS = "focus_apps" // JSON array of package names
     const val FOCUS_OVERRIDE_UNTIL = "focus_override_until" // epoch millis
     const val FOCUS_LAST_LOGGED = "focus_last_logged" // epoch millis of last logged window start
+    const val TIMER_MINUTES = "timer_minutes" // focus timer: last length used, 5 to 120
+    const val TIMER_BREAK = "timer_break" // short break, minutes: 5 | 10 | 15
+    const val TIMER_AUTO = "timer_auto" // 1 = breaks and the next session start by themselves
+    const val TIMER_BLOCK = "timer_block" // 1 = Instagram, YouTube and the focus-mode apps closed while it runs
+    const val TIMER_BLOCK_UNTIL = "timer_block_until" // epoch millis, "0" = not blocking; written by FocusTimer only
+    const val TIMER_SEEN = "timer_seen" // focus_log id of the last finished session that was answered
+    const val EARN_REELS = "earn_reels" // reels added to today's limit per finished session, 0 = off
+    const val LIMIT_BONUS = "limit_bonus" // earned so far: "yyyy-MM-dd:20" (Store.limit)
     const val STATUS_NOTIF_ON = "status_notif_on"
     const val MORNING_ON = "morning_on"
     const val MORNING_TIME = "morning_time"
@@ -69,6 +77,14 @@ object Keys {
         FOCUS_APPS to "[]",
         FOCUS_OVERRIDE_UNTIL to "0",
         FOCUS_LAST_LOGGED to "0",
+        TIMER_MINUTES to "25",
+        TIMER_BREAK to "5",
+        TIMER_AUTO to "0",
+        TIMER_BLOCK to "0",
+        TIMER_BLOCK_UNTIL to "0",
+        TIMER_SEEN to "0",
+        EARN_REELS to "0",
+        LIMIT_BONUS to "",
         STATUS_NOTIF_ON to "1",
         MORNING_ON to "1",
         MORNING_TIME to "08:00",

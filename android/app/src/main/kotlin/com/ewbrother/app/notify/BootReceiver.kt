@@ -17,6 +17,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 AlarmScheduler.scheduleAll(ctx)
                 TodayWidget.updateAll(ctx)
+                Notifier.postFocus(ctx) // a restart or update takes notifications down
             } finally {
                 pending.finish()
             }

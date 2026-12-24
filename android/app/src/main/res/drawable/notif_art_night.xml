@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Focus countdown notification: the village library at night (same scene as focus_scene.dart). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="330dp"
+    android:height="112dp"
+    android:viewportWidth="330"
+    android:viewportHeight="112">
+    <group>
+        <clip-path android:pathData="M16,0 H314 A16,16 0,0 1,330 16 V96 A16,16 0,0 1,314 112 H16 A16,16 0,0 1,0 96 V16 A16,16 0,0 1,16 0 z" />
+        <path android:pathData="M0,0 H330 V112 H0 z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:startX="0" android:startY="0" android:endX="0" android:endY="92" android:type="linear">
+                    <item android:offset="0" android:color="#130E22" />
+                    <item android:offset="0.65" android:color="#221A3C" />
+                    <item android:offset="1" android:color="#41336B" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:fillColor="#CCF2ECE3" android:pathData="M149.2,14 a0.8,0.8 0,1 0,1.6 0 a0.8,0.8 0,1 0,-1.6 0 z M175.4,30 a0.6,0.6 0,1 0,1.2 0 a0.6,0.6 0,1 0,-1.2 0 z M204.1,10 a0.9,0.9 0,1 0,1.8 0 a0.9,0.9 0,1 0,-1.8 0 z M227.4,34 a0.6,0.6 0,1 0,1.2 0 a0.6,0.6 0,1 0,-1.2 0 z M189.3,46 a0.7,0.7 0,1 0,1.4 0 a0.7,0.7 0,1 0,-1.4 0 z M299.2,12 a0.8,0.8 0,1 0,1.6 0 a0.8,0.8 0,1 0,-1.6 0 z M317.4,38 a0.6,0.6 0,1 0,1.2 0 a0.6,0.6 0,1 0,-1.2 0 z M279.4,50 a0.6,0.6 0,1 0,1.2 0 a0.6,0.6 0,1 0,-1.2 0 z M139.4,44 a0.6,0.6 0,1 0,1.2 0 a0.6,0.6 0,1 0,-1.2 0 z M99.4,8 a0.6,0.6 0,1 0,1.2 0 a0.6,0.6 0,1 0,-1.2 0 z" />
+        <path android:fillColor="#1AF2ECDB" android:pathData="M236,28 a26,26 0,1 0,52 0 a26,26 0,1 0,-52 0 z" />
+        <path android:fillColor="#26F2ECDB" android:pathData="M243,28 a19,19 0,1 0,38 0 a19,19 0,1 0,-38 0 z" />
+        <path android:fillColor="#F2ECDB" android:pathData="M249,28 a13,13 0,1 0,26 0 a13,13 0,1 0,-26 0 z" />
+        <path android:fillColor="#33403A55" android:pathData="M255,25 a3,3 0,1 0,6 0 a3,3 0,1 0,-6 0 z M263.6,31 a2.4,2.4 0,1 0,4.8 0 a2.4,2.4 0,1 0,-4.8 0 z M262.4,21 a1.6,1.6 0,1 0,3.2 0 a1.6,1.6 0,1 0,-3.2 0 z" />
+        <path android:fillColor="#3A2E63" android:pathData="M0,92 V76 C40,70 70,60 110,66 C150,72 170,78 210,70 C250,62 280,52 330,62 V92 z" />
+        <path android:fillColor="#281F49" android:pathData="M0,92 V84 C60,78 110,84 170,82 C230,80 280,72 330,78 V92 z" />
+        <path android:fillColor="#130D20" android:pathData="M0,94 V89 H330 V94 z" />
+        <path android:fillColor="#33274B" android:pathData="M208,89 V74 H252 V89 z M216,73 V64 H244 V73 z" />
+        <path android:fillColor="#4A2B3C" android:pathData="M203,75 L209,69 H251 L257,75 z M212,65 L220,56 H240 L248,65 z" />
+        <path android:fillColor="#FFC873" android:pathData="M212,77 h5 v7 h-5 z M220,77 h5 v7 h-5 z M235,77 h5 v7 h-5 z M243,77 h5 v7 h-5 z M227.5,77 h5 v12 h-5 z M220,66.5 h5 v5 h-5 z M227.5,66.5 h5 v5 h-5 z M235,66.5 h5 v5 h-5 z" />
+        <path android:strokeColor="#130D20" android:strokeWidth="2" android:strokeLineCap="round" android:pathData="M300,90 Q301,66 293,48" />
+        <path android:strokeColor="#130D20" android:strokeWidth="2.6" android:strokeLineCap="round" android:pathData="M293,48 Q284,42 277,51 M293,48 Q283,49 281,60 M293,48 Q288,36 279,39 M293,48 Q297,36 306,39 M293,48 Q303,42 310,51 M293,48 Q302,50 304,60" />
+        <path android:fillColor="#17122A" android:pathData="M0,94 H330 V112 H0 z" />
+        <path android:fillColor="#99CFCBEF" android:pathData="M250,97 h24 v1.4 h-24 z M244,101 h20 v1.4 h-20 z M256,105 h26 v1.4 h-26 z M248,109 h16 v1.4 h-16 z" />
+    </group>
+</vector>

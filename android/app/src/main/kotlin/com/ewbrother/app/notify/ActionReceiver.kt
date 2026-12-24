@@ -93,9 +93,14 @@ class ActionReceiver : BroadcastReceiver() {
                     AlarmScheduler.KIND_TASK -> Notifier.postTask(ctx, id)
                     AlarmScheduler.KIND_DAY -> afterDataChange(ctx) // widget shows the new day
                     AlarmScheduler.KIND_ALERT -> Notifier.postAlert(ctx, id)
+                    AlarmScheduler.KIND_TIMER -> FocusTimer.check(ctx)
                 }
                 AlarmScheduler.scheduleAll(ctx)
             }
+            // Focus timer notifications: start the break, another session, end the break.
+            ACTION_FOCUS_BREAK -> FocusTimer.startBreak(ctx)
+            ACTION_FOCUS_AGAIN -> FocusTimer.again(ctx)
+            ACTION_FOCUS_STOP -> FocusTimer.stop(ctx)
             // Alert buttons (notification and full screen). Each one stops its ringing
             // (AlertService.stop, after the database change so the alarms pass sees it answered).
             ACTION_ALERT_DONE -> { // ticks its task, or its habit fully, like the reminders' Done
@@ -146,6 +151,9 @@ class ActionReceiver : BroadcastReceiver() {
         const val ACTION_ALERT_DONE = "com.ewbrother.app.ALERT_DONE"
         const val ACTION_ALERT_SNOOZE = "com.ewbrother.app.ALERT_SNOOZE"
         const val ACTION_ALERT_DISMISS = "com.ewbrother.app.ALERT_DISMISS"
+        const val ACTION_FOCUS_BREAK = "com.ewbrother.app.FOCUS_BREAK"
+        const val ACTION_FOCUS_AGAIN = "com.ewbrother.app.FOCUS_AGAIN"
+        const val ACTION_FOCUS_STOP = "com.ewbrother.app.FOCUS_STOP"
         private const val SNOOZE_MS = 10 * 60 * 1000L
         const val EXTRA_ID = "id"
         const val EXTRA_SOURCE = "source"

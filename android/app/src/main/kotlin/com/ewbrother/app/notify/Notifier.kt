@@ -52,6 +52,8 @@ object Notifier {
     const val ID_MORNING = 2
     const val ID_EVENING = 3
     const val ID_WEEKLY = 4
+    private const val ID_FOCUS = 5
+    const val ID_FOCUS_DONE = 6
     const val ID_HABIT_BASE = 1000
     const val ID_TASK_BASE = 2_000_000
     const val ID_ALERT_BASE = 4_000_000
@@ -63,6 +65,11 @@ object Notifier {
 
     /** Activity request (Notifier.openApp uses 1, the widget 2 to 4). */
     private const val REQ_OPEN_REVIEW = 5
+    private const val REQ_OPEN_FOCUS = 6
+
+    /** Focus timer: the silent countdown, and the end of a session or break with the bell. */
+    private const val CH_FOCUS = "focus_timer"
+    private const val CH_FOCUS_BELL = "focus_bell"
 
     fun ensureChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)!!
@@ -83,6 +90,25 @@ object Notifier {
                 description = "The reminders you set on a habit or a task"
                 setSound(
                     rawSound(ctx, "reminder_click"),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                enableVibration(true)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_FOCUS, "Focus countdown", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Time left while a focus session or a break runs"
+                setShowBadge(false)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_FOCUS_BELL, "Focus bell", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "A soft bell when a focus session or a break ends"
+                setSound(
+                    rawSound(ctx, "focus_bell"),
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -413,6 +439,96 @@ object Notifier {
 
     fun cancel(ctx: Context, id: Int) = nm(ctx).cancel(id)
 
+    // ---------- focus timer ----------
+
+    fun focusIntent(ctx: Context): Intent = Intent(ctx, MainActivity::class.java)
+        .setAction(MainActivity.ACTION_OPEN_FOCUS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    /** Opens the app on the focus timer. */
+    fun openFocus(ctx: Context): PendingIntent = PendingIntent.getActivity(
+        ctx, REQ_OPEN_FOCUS, focusIntent(ctx), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** "9:40 PM", as in the app. */
+    fun clock(at: Long): String = java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(java.util.Date(at))
+
+    /**
+     * The countdown of the running session or break (Android counts it down by itself), or takes
+     * it down. No "Give up" button here: that needs the long hold in the app.
+     */
+    fun postFocus(ctx: Context) {
+        val store = Store(ctx)
+        val t = store.timer()
+        val now = System.currentTimeMillis()
+        if (t == null || t.end <= now || !canPost(ctx)) {
+            nm(ctx).cancel(ID_FOCUS)
+            return
+        }
+        ensureChannels(ctx)
+        val title = if (t.isBreak) "Break" else t.title ?: "Focus"
+        val till = "Till ${clock(t.end)}"
+        val b = Notification.Builder(ctx, CH_FOCUS)
+            .setSmallIcon(R.drawable.ic_tile_focus)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .setContentTitle(title)
+            .setContentText(till)
+            .setContentIntent(openFocus(ctx))
+            .setWhen(t.end)
+            .setShowWhen(true)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+        if (t.isBreak) b.addAction(action(ctx, "End break", broadcast(ctx, ActionReceiver.ACTION_FOCUS_STOP, 50)))
+        if (NotifCards.on(store)) NotifCards.countdown(ctx, b, t.isBreak, title, till, t.end - now)
+        nm(ctx).notify(ID_FOCUS, b.build())
+    }
+
+    /**
+     * A session is finished. [rest]: minutes of the break offered, or already [started] by
+     * auto-start. [earned]: reels it added to today's limit.
+     */
+    fun postFocusDone(ctx: Context, t: Store.Timer, sessions: Int, minutes: Int, rest: Int, started: Boolean, earned: Int) {
+        val today = "$sessions ${if (sessions == 1) "session" else "sessions"} today, ${duration(minutes)}"
+        val line = if (started) "Your $rest min break has started." else pick(FOCUS_LINES, clock(t.end), t.id)
+        val b = bell(ctx, "${t.minutes} minutes done", line)
+        if (!started) {
+            b.addAction(action(ctx, "$rest min break", broadcast(ctx, ActionReceiver.ACTION_FOCUS_BREAK, 51)))
+            b.addAction(action(ctx, "Another ${t.minutes}", broadcast(ctx, ActionReceiver.ACTION_FOCUS_AGAIN, 52)))
+        }
+        postBell(ctx, b, "${t.minutes} minutes done", line, listOfNotNull(t.title, today, if (earned > 0) "+$earned reels" else null).joinToString(" · "))
+    }
+
+    /** A break is over. [next]: minutes of the next session, offered or already [started]. */
+    fun postBreakOver(ctx: Context, next: Int, started: Boolean) {
+        val line = if (started) "The next $next minutes have started." else "Ready for another $next minutes?"
+        val b = bell(ctx, "Break is over", line)
+        if (!started) b.addAction(action(ctx, "Start $next min", broadcast(ctx, ActionReceiver.ACTION_FOCUS_AGAIN, 52)))
+        postBell(ctx, b, "Break is over", line, null)
+    }
+
+    private fun bell(ctx: Context, title: String, line: String): Notification.Builder {
+        ensureChannels(ctx)
+        return Notification.Builder(ctx, CH_FOCUS_BELL)
+            .setSmallIcon(R.drawable.ic_tile_focus)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setContentTitle(title)
+            .setContentText(line)
+            .setContentIntent(openFocus(ctx))
+            .setAutoCancel(true)
+    }
+
+    private fun postBell(ctx: Context, b: Notification.Builder, title: String, line: String, facts: String?) {
+        if (!canPost(ctx)) return
+        if (NotifCards.on(Store(ctx))) {
+            NotifCards.apply(ctx, b, NotifCards.Card(bg = R.drawable.notif_bg_sunrise, title = title, sub = line, facts = facts))
+        }
+        nm(ctx).notify(ID_FOCUS_DONE, b.build())
+    }
+
+    private fun duration(m: Int) = if (m < 60) "$m min" else if (m % 60 == 0) "${m / 60} h" else "${m / 60} h ${m % 60} min"
+
     // ---------- alerts ----------
 
     /**
@@ -556,6 +672,12 @@ object Notifier {
         "One less thing on your mind.",
         "Do it now, forget about it after.",
         "Five minutes. Then it's gone.",
+    )
+    private val FOCUS_LINES = listOf(
+        "The sun is up over the library.",
+        "That time is yours now. Nobody scrolls it back.",
+        "Stand up, drink some water.",
+        "One more lamp lit.",
     )
     private val MORNING_LINES = listOf(
         "Start with the first one.",

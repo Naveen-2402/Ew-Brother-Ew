@@ -143,6 +143,21 @@ class SettingsScreen extends StatelessWidget {
                         : 'Off: a 30-second pause after every reel over the limit.',
                   ),
                 ),
+                ChoiceTile<int>(
+                  title: 'Earn reels by focusing',
+                  value: s.earnReels,
+                  options: const {0: 'Off', 5: '+5', 10: '+10', 20: '+20'},
+                  onChanged: (v) => app.remember({SettingsKeys.earnReels: '$v'}),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                  child: Text(
+                    s.earnReels == 0
+                        ? 'Off: finished focus sessions leave the limit as it is.'
+                        : 'Each finished focus session adds ${s.earnReels} reels to that day\'s limit.',
+                    style: context.type.bodySmall,
+                  ),
+                ),
               ],
             ],
           ),

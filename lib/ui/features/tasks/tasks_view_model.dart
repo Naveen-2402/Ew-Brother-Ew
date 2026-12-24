@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
+import '../../../data/focus_repository.dart';
 import '../../../data/repositories.dart';
 import '../../../domain/messages.dart';
 import '../../../domain/models.dart';
@@ -9,17 +10,22 @@ import '../../core/celebrations.dart';
 import '../../core/widgets/common.dart';
 
 class TasksViewModel extends ChangeNotifier {
-  TasksViewModel({required this.app, required this.repo, required this.celebrations}) {
+  TasksViewModel({required this.app, required this.repo, required this.focus, required this.celebrations}) {
     app.addListener(_onApp);
     app.signal.addListener(load);
     load();
   }
 
-  factory TasksViewModel.of(BuildContext c) =>
-      TasksViewModel(app: c.read<AppController>(), repo: c.read<TasksRepository>(), celebrations: c.read<Celebrations>());
+  factory TasksViewModel.of(BuildContext c) => TasksViewModel(
+        app: c.read<AppController>(),
+        repo: c.read<TasksRepository>(),
+        focus: c.read<FocusRepository>(),
+        celebrations: c.read<Celebrations>(),
+      );
 
   final AppController app;
   final TasksRepository repo;
+  final FocusRepository focus;
   final Celebrations celebrations;
 
   List<Task> open = const [];
@@ -28,6 +34,9 @@ class TasksViewModel extends ChangeNotifier {
 
   /// Open repeat-daily tasks: days in a row done before today (2 or more only).
   Map<int, int> runs = const {};
+
+  /// Minutes focused on a task so far, by task id.
+  Map<int, int> focused = const {};
   bool loaded = false;
   String _day = '';
   bool _disposed = false;
@@ -45,6 +54,7 @@ class TasksViewModel extends ChangeNotifier {
     _day = app.today;
     final ({List<Task> open, List<Task> doneToday, List<Task> scheduled}) r;
     final Map<int, int> daily;
+    final Map<int, int> minutes;
     try {
       await repo.rollover(app.dayStart);
       r = await repo.list(app.dayStart);
@@ -53,6 +63,7 @@ class TasksViewModel extends ChangeNotifier {
         app.today,
         app.settings.dayResetHour,
       );
+      minutes = await focus.perTask();
     } catch (_) {
       return; // keep what's on screen; the next signal loads again
     }
@@ -61,6 +72,7 @@ class TasksViewModel extends ChangeNotifier {
     doneToday = r.doneToday;
     scheduled = r.scheduled;
     runs = daily;
+    focused = minutes;
     loaded = true;
     _notify();
   }
