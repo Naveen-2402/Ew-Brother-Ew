@@ -379,7 +379,7 @@ class RangePainter extends CustomPainter {
     for (final (i, label) in data.labels.indexed) {
       if (label == null) continue;
       final p = _words(label, i == chosen ? 720 : 560, i == chosen ? const Color(0xFFF2ECE3) : const Color(0xFFBAC8DC));
-      final x = (layout.x(i) - p.width / 2).clamp(4.0, math.max(4.0, w - p.width - 4));
+      final x = (layout.x(i) - p.width / 2).clamp(4.0, math.max<double>(4.0, w - p.width - 4));
       p
         ..paint(canvas, Offset(x, base + 12))
         ..dispose();
