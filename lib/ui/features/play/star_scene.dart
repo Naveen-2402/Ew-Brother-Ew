@@ -341,7 +341,9 @@ class StarPainter extends CustomPainter {
     final room = (l.stars[5].dx - l.stars[0].dx) / 5 * 1.75;
     final k = math.min(1.0, room / t.width);
     final at = l.stars[i];
-    final x = at.dx.clamp(t.width * k / 2 + 8, math.max(t.width * k / 2 + 8, l.size.width - t.width * k / 2 - 8));
+    // Always at least 8 px from the sides of the screen.
+    final edge = t.width * k / 2 + 8;
+    final x = math.max(edge, math.min(at.dx, l.size.width - edge));
     canvas.save();
     canvas.translate(x, at.dy + (l.up(i) ? -31 : 31) * l.unit);
     canvas.scale(k);
