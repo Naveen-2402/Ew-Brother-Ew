@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,11 +7,15 @@ import 'package:flutter/services.dart';
 import '../../../data/games_repository.dart';
 import '../../../domain/games.dart';
 import '../../core/theme.dart';
+import '../focus/scene_tools.dart';
+import 'clock_scene.dart';
+import 'game_scene.dart';
 import 'puzzle_common.dart';
 
 /// 60 seconds of mental arithmetic per level. Type the answer on the keypad; a right answer
 /// moves on by itself, a wrong one (once it has as many digits as the answer) clears with a
-/// shake. Reach the level's target to pass (endless levels, see SprintLevels).
+/// shake. Reach the level's target to pass (endless levels, see SprintLevels). The picture is in
+/// clock_scene.dart.
 class MathSprintScreen extends StatefulWidget {
   const MathSprintScreen({super.key});
 
@@ -20,7 +25,7 @@ class MathSprintScreen extends StatefulWidget {
 
 enum _Phase { ready, playing, done }
 
-class _MathSprintScreenState extends State<MathSprintScreen> with EndlessPuzzle<MathSprintScreen> {
+class _MathSprintScreenState extends State<MathSprintScreen> with EndlessPuzzle<MathSprintScreen>, GameLoop<MathSprintScreen> {
   SprintGenerator _gen = SprintGenerator(SprintLevels.random(1));
   final _clock = Stopwatch();
   Timer? _ticker;
@@ -32,6 +37,11 @@ class _MathSprintScreenState extends State<MathSprintScreen> with EndlessPuzzle<
   int _wrong = 0;
   int _stars = 0;
   bool _flashWrong = false;
+
+  final _stage = ClockStage();
+  bool _drawn = false; // shaders loaded, or known not to run here
+  ui.FragmentShader? _room;
+  ui.FragmentShader? _gear;
 
   int get _left => (SprintLevels.seconds - _clock.elapsed.inMilliseconds / 1000).ceil().clamp(0, SprintLevels.seconds);
 
@@ -50,8 +60,34 @@ class _MathSprintScreenState extends State<MathSprintScreen> with EndlessPuzzle<
       ];
 
   @override
+  void initState() {
+    super.initState();
+    _loadShaders();
+  }
+
+  Future<void> _loadShaders() async {
+    final room = await loadShader('shaders/clock_room.frag');
+    final gear = await loadShader('shaders/gear.frag');
+    if (!mounted) {
+      room?.dispose();
+      gear?.dispose();
+      return;
+    }
+    setState(() {
+      _drawn = true;
+      _room = room;
+      _gear = gear;
+    });
+  }
+
+  @override
+  bool step(double dt) => _stage.step(dt) || (_phase == _Phase.playing && !still);
+
+  @override
   void dispose() {
     _ticker?.cancel();
+    _room?.dispose();
+    _gear?.dispose();
     super.dispose();
   }
 
@@ -59,10 +95,12 @@ class _MathSprintScreenState extends State<MathSprintScreen> with EndlessPuzzle<
   Future<void> loadLevel(int next) async {
     _ticker?.cancel();
     _clock.stop();
+    _stage.reset();
     setState(() {
       level = next;
       _phase = _Phase.ready;
     });
+    wake();
   }
 
   void _start() {
@@ -85,8 +123,11 @@ class _MathSprintScreenState extends State<MathSprintScreen> with EndlessPuzzle<
         _finish();
       } else {
         setState(() {});
+        if (still) frame.value++; // the fuse still burns, in steps
       }
     });
+    _stage.reset();
+    wake();
   }
 
   Future<void> _finish() async {
@@ -98,6 +139,9 @@ class _MathSprintScreenState extends State<MathSprintScreen> with EndlessPuzzle<
       _phase = _Phase.done;
       _stars = stars;
     });
+    _stage.finish(passed: stars > 0);
+    gameSound(context, stars > 0 ? 'boom' : 'no');
+    wake();
     if (stars > 0) await saveStars(level, stars);
   }
 
@@ -119,13 +163,19 @@ class _MathSprintScreenState extends State<MathSprintScreen> with EndlessPuzzle<
     final answer = '${_q.answer}';
     if (typed == answer) {
       HapticFeedback.selectionClick();
+      gameSound(context, 'tick', rate: 1 + 0.02 * (_score % 12));
+      _stage.answer(true);
       setState(() {
         _score++;
         _typed = '';
         _q = _gen.next(SprintLevels.start(level) + _score);
       });
+      wake();
     } else if (typed.length >= answer.length) {
       HapticFeedback.heavyImpact();
+      gameSound(context, 'no');
+      _stage.answer(false);
+      wake();
       setState(() {
         _wrong++;
         _typed = '';
@@ -140,86 +190,178 @@ class _MathSprintScreenState extends State<MathSprintScreen> with EndlessPuzzle<
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Scaffold(
+        extendBodyBehindAppBar: true,
+        appBar: puzzleAppBar(clear: true),
+        body: _drawn
+            ? SceneFit(minHeight: 640, builder: _scene)
+            : const Center(child: CircularProgressIndicator()),
+      );
+
+  Widget _scene(Size size, EdgeInsets padding) {
     final c = context.ew;
-    return Scaffold(
-      appBar: puzzleAppBar(),
-      body: SafeArea(
-        top: false,
-        child: switch (_phase) {
-          _Phase.ready => _Intro(level: level, best: progress.starsFor(level), onStart: _start),
-          _Phase.done => _Result(
-              level: level,
-              score: _score,
-              wrong: _wrong,
-              stars: _stars,
-              onAgain: _start,
-              onNext: () => loadLevel(level + 1),
+    final l = ClockLayout(size: size, padding: padding);
+    final playing = _phase == _Phase.playing;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: StillPicture(
+            painter: ClockRoomPainter(layout: l, room: _room),
+            id: l.radius,
+            color: const Color(0xFF171015),
+          ),
+        ),
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: ClockPainter(
+                stage: _stage,
+                layout: l,
+                gear: _gear,
+                level: level,
+                score: _phase == _Phase.ready ? null : _score,
+                burnt: () => _phase == _Phase.playing ? _clock.elapsedMilliseconds / (SprintLevels.seconds * 1000) : null,
+                time: () => time,
+                repaint: frame,
+              ),
             ),
-          _Phase.playing => Column(
-              children: [
-                // Time bar.
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                  child: Row(
-                    children: [
-                      Text('$_left s', style: ewText(16, 700, color: _left <= 10 ? c.bad : c.text)),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: LinearProgressIndicator(
-                            value: _left / SprintLevels.seconds,
-                            minHeight: 6,
-                            backgroundColor: c.surfaceHigh,
-                            color: _left <= 10 ? c.bad : c.warn,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text('$_score', style: ewText(20, 780, width: 82, color: c.good)),
-                    ],
-                  ),
+          ),
+        ),
+        Positioned(
+          left: 18,
+          right: 18,
+          top: padding.top + 4,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  playing ? '$_score of ${SprintLevels.target(level)}' : 'Level $level',
+                  style: skyText(20, 740, width: 88),
                 ),
-                Expanded(
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(_q.text, style: ewText(44, 760, width: 82, color: c.text)),
-                        const SizedBox(height: 16),
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 120),
-                          constraints: const BoxConstraints(minWidth: 140),
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: _flashWrong ? c.bad.withValues(alpha: 0.18) : c.surface,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: _flashWrong ? c.bad : c.surfaceHigh, width: 1.5),
-                          ),
-                          child: Text(
-                            _typed.isEmpty ? '?' : _typed,
-                            textAlign: TextAlign.center,
-                            style: ewText(34, 760, width: 82, color: _typed.isEmpty ? c.muted : c.text),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+              ),
+              if (playing)
+                Text('$_left s', style: skyText(20, 740, width: 88).copyWith(color: _left <= 10 ? c.bad : c.text))
+              else
+                StarRow(stars: progress.starsFor(level)),
+            ],
+          ),
+        ),
+        // On the glass: the question, or what this level asks, or how it went.
+        Positioned.fromRect(
+          rect: Rect.fromCenter(center: l.dial, width: l.radius * 1.42, height: l.radius * 1.04),
+          child: AnimatedBuilder(
+            animation: frame,
+            builder: (context, child) => Transform.translate(offset: Offset(_stage.shake, 0), child: child),
+            child: FittedBox(fit: BoxFit.scaleDown, child: _dial(l)),
+          ),
+        ),
+        if (playing)
+          Positioned(
+            left: 16,
+            right: 16,
+            top: l.keys,
+            child: _Keypad(onKey: _key, height: l.keyHeight),
+          )
+        else
+          Positioned(left: 16, right: 16, bottom: padding.bottom + 12, child: _below(c)),
+      ],
+    );
+  }
+
+  static const _ink = Color(0xFF331A08);
+
+  Widget _dial(ClockLayout l) {
+    final t = SprintLevels.target(level);
+    switch (_phase) {
+      case _Phase.ready:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('$t', style: ewText(68, 800, width: 78, color: _ink, height: 1)),
+            Text('right in ${SprintLevels.seconds} seconds', style: ewText(15.5, 660, color: _ink)),
+            const SizedBox(height: 4),
+            Text('${t + 4} for 2 stars, ${t + 8} for 3', style: ewText(13.5, 560, color: _ink)),
+          ],
+        );
+      case _Phase.done:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('$_score', style: ewText(76, 800, width: 76, color: _ink, height: 1)),
+            Text('correct in ${SprintLevels.seconds} s', style: ewText(15.5, 660, color: _ink)),
+            const SizedBox(height: 4),
+            Text('$_wrong wrong', style: ewText(13.5, 560, color: _ink)),
+          ],
+        );
+      case _Phase.playing:
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(_q.text, style: ewText(42, 790, width: 80, color: _ink, height: 1.1)),
+            const SizedBox(height: 10),
+            // The answer, in a counter window like the date on a watch.
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              constraints: const BoxConstraints(minWidth: 132),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xFF120A06), Color(0xFF38200F), Color(0xFF1A0E07)],
+                  stops: [0, 0.55, 1],
                 ),
-                _Keypad(onKey: _key),
-              ],
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: _flashWrong ? const Color(0xFFE03A2E) : const Color(0xFFB07A2C), width: 2.5),
+              ),
+              child: Text(
+                _typed.isEmpty ? '?' : _typed,
+                textAlign: TextAlign.center,
+                style: ewText(34, 780, width: 82, color: Color(_typed.isEmpty ? 0xFFA07848 : 0xFFFFD890), height: 1.15),
+              ),
             ),
-        },
-      ),
+          ],
+        );
+    }
+  }
+
+  /// Under the dial when nobody is typing.
+  Widget _below(EwColors c) {
+    if (_phase == _Phase.ready) {
+      return SizedBox(
+        width: double.infinity,
+        child: FilledButton(onPressed: _start, child: const Text('Light the fuse')),
+      );
+    }
+    final t = SprintLevels.target(level);
+    if (_stars > 0) {
+      return WinCard(
+        stars: _stars,
+        text: (
+          title: 'Level $level passed',
+          line: _stars == 3 ? 'Lightning fast.' : 'Get ${_stars == 1 ? t + 4 : t + 8} for ${_stars + 1} stars.',
+        ),
+        onNext: () => loadLevel(level + 1),
+        onReplay: _start,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('You need $t to pass. Go again.', textAlign: TextAlign.center, style: skyText(15, 640)),
+        const SizedBox(height: 12),
+        FilledButton(onPressed: _start, child: const Text('Try again')),
+      ],
     );
   }
 }
 
+/// Brass and ebony keys on the bench.
 class _Keypad extends StatelessWidget {
-  const _Keypad({required this.onKey});
+  const _Keypad({required this.onKey, required this.height});
 
   final ValueChanged<String> onKey;
+  final double height;
 
   static const _rows = [
     ['1', '2', '3'],
@@ -229,132 +371,61 @@ class _Keypad extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) {
-    final c = context.ew;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Column(
+  Widget build(BuildContext context) => Column(
         children: [
-          for (final row in _rows)
-            Row(
-              children: [
-                for (final k in row)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: Material(
-                        color: k.length == 1 ? c.surface : c.surfaceHigh,
-                        borderRadius: BorderRadius.circular(16),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () => onKey(k),
-                          child: SizedBox(
-                            height: 58,
-                            child: Center(
-                              child: switch (k) {
-                                '⌫' => Icon(Icons.backspace_outlined, color: c.text),
-                                'skip' => Text('Skip', style: context.type.labelLarge?.copyWith(color: c.muted)),
-                                _ => Text(k, style: ewText(24, 700, color: c.text)),
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+          for (final (i, row) in _rows.indexed)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : ClockLayout.keyGap),
+              child: Row(
+                children: [
+                  for (final (j, k) in row.indexed) ...[
+                    if (j > 0) const SizedBox(width: ClockLayout.keyGap),
+                    Expanded(child: _key(k)),
+                  ],
+                ],
+              ),
             ),
         ],
+      );
+
+  Widget _key(String k) {
+    const cream = Color(0xFFFFF0D2);
+    final digit = k.length == 1 && k != '⌫';
+    return Container(
+      height: height,
+      padding: const EdgeInsets.all(2.5),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFFDC94), Color(0xFF8A5520)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: const [BoxShadow(color: Color(0xA6000000), blurRadius: 5, offset: Offset(0, 4))],
       ),
-    );
-  }
-}
-
-class _Intro extends StatelessWidget {
-  const _Intro({required this.level, required this.best, required this.onStart});
-
-  final int level;
-  final int best;
-  final VoidCallback onStart;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ew;
-    final t = SprintLevels.target(level);
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Spacer(),
-          Icon(Icons.bolt_rounded, size: 64, color: c.warn),
-          const SizedBox(height: 16),
-          Text('Level $level', textAlign: TextAlign.center, style: context.type.headlineSmall),
-          const SizedBox(height: 6),
-          Center(child: StarRow(stars: best, size: 20)),
-          const SizedBox(height: 12),
-          Text(
-            'Get $t right in ${SprintLevels.seconds} seconds to pass. '
-            '${t + 4} for 2 stars, ${t + 8} for 3.',
-            textAlign: TextAlign.center,
-            style: context.type.bodyMedium?.copyWith(color: c.muted),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: digit ? const [Color(0xFF4A3B40), Color(0xFF1C1418)] : const [Color(0xFF6E4424), Color(0xFF38200F)],
           ),
-          const Spacer(),
-          FilledButton(onPressed: onStart, child: const Text('Start')),
-        ],
-      ),
-    );
-  }
-}
-
-class _Result extends StatelessWidget {
-  const _Result({
-    required this.level,
-    required this.score,
-    required this.wrong,
-    required this.stars,
-    required this.onAgain,
-    required this.onNext,
-  });
-
-  final int level;
-  final int score;
-  final int wrong;
-  final int stars;
-  final VoidCallback onAgain;
-  final VoidCallback onNext;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ew;
-    final t = SprintLevels.target(level);
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Spacer(),
-          Text('$score', textAlign: TextAlign.center, style: ewText(88, 800, width: 75, color: stars > 0 ? c.good : c.warn, height: 1)),
-          Text('correct in ${SprintLevels.seconds} s', textAlign: TextAlign.center, style: context.type.titleMedium),
-          const SizedBox(height: 8),
-          Text('$wrong wrong', textAlign: TextAlign.center, style: context.type.bodyMedium?.copyWith(color: c.muted)),
-          const Spacer(),
-          if (stars > 0)
-            WinCard(
-              stars: stars,
-              text: (
-                title: 'Level $level passed',
-                line: stars == 3 ? 'Lightning fast.' : 'Get ${stars == 1 ? t + 4 : t + 8} for ${stars + 1} stars.',
-              ),
-              onNext: onNext,
-              onReplay: onAgain,
-            )
-          else ...[
-            Text('You need $t to pass. Go again.', textAlign: TextAlign.center, style: ewText(15, 600, color: c.warn)),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: onAgain, child: const Text('Try again')),
-          ],
-        ],
+          borderRadius: BorderRadius.circular(15.5),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(15.5),
+            onTap: () => onKey(k),
+            child: Center(
+              child: switch (k) {
+                '⌫' => const Icon(Icons.backspace_outlined, color: cream, semanticLabel: 'Delete'),
+                'skip' => Text('Skip', style: ewText(16, 680, color: cream)),
+                _ => Text(k, style: ewText(25, 740, color: cream, height: 1)),
+              },
+            ),
+          ),
+        ),
       ),
     );
   }

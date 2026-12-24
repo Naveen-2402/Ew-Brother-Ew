@@ -42,17 +42,17 @@
     <style name="WidgetSectionHead">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">22dp</item>
-        <item name="android:layout_marginTop">4dp</item>
+        <item name="android:layout_marginTop">2dp</item>
         <item name="android:gravity">center_vertical</item>
         <item name="android:paddingStart">2dp</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
-        <item name="android:textColor">@color/muted</item>
+        <item name="android:textColor">@color/night_text</item>
         <item name="android:textSize">12sp</item>
         <item name="android:textStyle">bold</item>
     </style>
 
-    <!-- Habit cell: tick or count ring, name, then (large only) "−" and "+". -->
+    <!-- Habit cell: its window (lit when done), name, then (large only) "−" and "+". -->
     <style name="WidgetHabitChip">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1</item>
@@ -70,7 +70,7 @@
         <item name="android:layout_width">22dp</item>
         <item name="android:layout_height">22dp</item>
         <item name="android:layout_marginEnd">8dp</item>
-        <item name="android:src">@drawable/ic_w_habit_open</item>
+        <item name="android:src">@drawable/ic_w_window</item>
     </style>
 
     <style name="WidgetHabitText">

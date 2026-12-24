@@ -21,6 +21,10 @@ object GameSounds {
         "step" to R.raw.game_step,
         "clang" to R.raw.game_clang,
         "place" to R.raw.game_place,
+        "tick" to R.raw.game_tick,
+        "boom" to R.raw.game_boom,
+        "paper" to R.raw.game_paper,
+        "seal" to R.raw.game_seal,
         "win" to R.raw.game_win,
         "star" to R.raw.game_star,
     )

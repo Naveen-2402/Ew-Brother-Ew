@@ -21,6 +21,9 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.ewbrother.app.art.MoonView
+import com.ewbrother.app.art.NightArt
+import com.ewbrother.app.art.NightSceneView
 import kotlin.math.ceil
 
 /**
@@ -31,6 +34,8 @@ import kotlin.math.ceil
  * "display over other apps" permission needed and it appears in well under 300 ms.
  * The countdown uses wall-clock time (not ValueAnimator), so turning off system
  * animations cannot skip it.
+ *
+ * Behind the words is the village at night by the water; the countdown is a moon that fills up.
  */
 class ScreenOverlay(
     private val ctx: Context,
@@ -48,7 +53,7 @@ class ScreenOverlay(
         /** Unlocks when the countdown reaches 0. null = no primary button. */
         val primary: String?,
         val secondary: String,
-        /** true = calm pause colours, false = app colours. */
+        /** true = calm blue night, false = late dusk. */
         val calm: Boolean,
         val choices: List<String> = emptyList(),
         val onPrimary: () -> Unit = {},
@@ -70,11 +75,13 @@ class ScreenOverlay(
 
     fun show(spec: Spec) {
         dismiss()
-        val calmBg = if (spec.calm) OverlayStyle.TIDE else OverlayStyle.BRINJAL
-        val raised = if (spec.calm) OverlayStyle.TIDE_RAISED else OverlayStyle.SURFACE
+        val look = if (spec.calm) NightArt.TIDE else NightArt.DUSK
+        // Buttons: dark glass with a pale edge, so they stay readable on the water.
+        val glass = NightArt.col(NightArt.mix(look.ground, look.mid, 0.25f), 0.82f)
+        val edge = NightArt.col(NightArt.mix(look.low, 0xFFFFFF, 0.45f), 0.55f)
         val textColor = if (spec.calm) OverlayStyle.TEXT else OverlayStyle.CHALK
-        val muted = OverlayStyle.TEXT_MUTED
-        val accent = if (spec.calm) OverlayStyle.RING else OverlayStyle.PISTA
+        val muted = OverlayStyle.NIGHT_TEXT
+        val accent = OverlayStyle.MOONLIGHT
         fun dp(v: Float) = OverlayStyle.dpi(ctx, v)
 
         val frame = object : FrameLayout(ctx) {
@@ -84,14 +91,25 @@ class ScreenOverlay(
                 return super.dispatchKeyEvent(event)
             }
         }
-        frame.setBackgroundColor(calmBg)
+        frame.setBackgroundColor(NightArt.col(look.ground))
         frame.isClickable = true // swallow touches so the reel underneath can't be used
         frame.isFocusable = true
         frame.isFocusableInTouchMode = true
+        frame.clipChildren = false
+        frame.addView(
+            NightSceneView(ctx).apply {
+                night = look
+                water = true
+                moon = spec.totalMs <= 0 // else the countdown is the moon
+            },
+            FrameLayout.LayoutParams(MATCH, MATCH),
+        )
 
         val column = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false // the moon's light reaches further than its view
+            clipToPadding = false
             setPadding(dp(28f), dp(40f), dp(28f), dp(32f))
         }
         frame.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -103,18 +121,13 @@ class ScreenOverlay(
 
         column.addView(View(ctx), LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        column.addView(MascotView(ctx), LinearLayout.LayoutParams(dp(84f), dp(84f)))
+        // The countdown, under the words.
+        val moon = if (spec.totalMs > 0) MoonView(ctx) else null
 
         column.addView(
             text(spec.headline, 26f, 700, textColor).apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(20f) },
+            LinearLayout.LayoutParams(MATCH, WRAP),
         )
-
-        var ring: RingView? = null
-        if (spec.totalMs > 0) {
-            ring = RingView(ctx)
-            column.addView(ring, LinearLayout.LayoutParams(dp(168f), dp(168f)).apply { topMargin = dp(28f) })
-        }
 
         spec.lines.forEachIndexed { i, line ->
             column.addView(
@@ -123,8 +136,25 @@ class ScreenOverlay(
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
                 },
-                LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(if (i == 0) 24f else 6f) },
+                LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(if (i == 0) 14f else 6f) },
             )
+        }
+
+        if (moon != null) {
+            // Smaller where the choices need the room, and on low screens.
+            val side = when {
+                ctx.resources.configuration.screenHeightDp < 520 -> 72f
+                spec.choices.isNotEmpty() -> 112f
+                else -> 172f
+            }
+            column.addView(
+                moon,
+                LinearLayout.LayoutParams(dp(side), dp(side)).apply {
+                    topMargin = dp(if (side > 120f) 30f else 18f)
+                    bottomMargin = dp(if (spec.choices.isEmpty()) 0f else 8f)
+                },
+            )
+            moon.z = -1f // its light goes behind the words
         }
 
         if (spec.choices.isNotEmpty()) {
@@ -133,11 +163,11 @@ class ScreenOverlay(
                 val chip = text(label, 16f, 560, textColor).apply {
                     gravity = Gravity.CENTER
                     minHeight = dp(48f)
-                    background = OverlayStyle.pill(raised, dp(24f).toFloat())
+                    background = OverlayStyle.pill(glass, dp(24f).toFloat(), edge, dp(1f))
                 }
                 chip.setOnClickListener {
-                    chips.forEach { c -> c.background = OverlayStyle.pill(raised, dp(24f).toFloat()) }
-                    chip.background = OverlayStyle.pill(raised, dp(24f).toFloat(), accent, dp(2f))
+                    chips.forEach { c -> c.background = OverlayStyle.pill(glass, dp(24f).toFloat(), edge, dp(1f)) }
+                    chip.background = OverlayStyle.pill(glass, dp(24f).toFloat(), accent, dp(2f))
                     chip.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 }
                 chips.add(chip)
@@ -165,7 +195,7 @@ class ScreenOverlay(
 
         val secondary = text(spec.secondary, 17f, 600, textColor).apply {
             gravity = Gravity.CENTER
-            background = OverlayStyle.pill(0, dp(28f).toFloat(), raised, dp(2f))
+            background = OverlayStyle.pill(glass, dp(28f).toFloat(), edge, dp(1.5f))
         }
         secondary.setOnClickListener {
             dismiss()
@@ -196,17 +226,17 @@ class ScreenOverlay(
         frame.animate().alpha(1f).setDuration(200).start()
         holdAudio()
 
-        if (spec.totalMs > 0 && ring != null) {
+        if (moon != null) {
             val total = spec.totalMs
             deadline = SystemClock.uptimeMillis() + spec.remainingMs.coerceAtLeast(0)
             primaryView?.alpha = 0.35f
-            val r = ring
             val pv = primaryView
             val loop = object : Runnable {
                 override fun run() {
                     val left = (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0)
-                    r.progress = left.toFloat() / total
-                    r.label = ceil(left / 1000.0).toInt().toString()
+                    // The number first: setting the progress draws both. At the end: just the full moon.
+                    moon.label = if (left > 0) ceil(left / 1000.0).toInt().toString() else ""
+                    moon.progress = left.toFloat() / total
                     if (left > 0) {
                         handler.postDelayed(this, 32)
                     } else {
@@ -288,6 +318,8 @@ class ScreenOverlay(
         typeface = OverlayStyle.font(ctx, weight)
         includeFontPadding = false
         setLineSpacing(0f, 1.15f)
+        // Keeps the words clear of the stars (the dark main button needs none).
+        if (color != OverlayStyle.BRINJAL) setShadowLayer(OverlayStyle.dp(ctx, 6f), 0f, 0f, 0xB3060A18.toInt())
     }
 
     private companion object {

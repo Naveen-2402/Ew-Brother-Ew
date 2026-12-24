@@ -1,12 +1,15 @@
 import 'dart:math' as math;
 
+import 'package:ew_brother_ew/domain/games.dart';
 import 'package:ew_brother_ew/domain/puzzles/ice_slide.dart';
 import 'package:ew_brother_ew/domain/puzzles/jugs.dart';
 import 'package:ew_brother_ew/domain/puzzles/towers.dart';
 import 'package:ew_brother_ew/domain/puzzles/twin_walkers.dart';
+import 'package:ew_brother_ew/ui/features/play/clock_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/forge_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/ice_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/jugs_scene.dart';
+import 'package:ew_brother_ew/ui/features/play/star_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/town_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/twin_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/village_scene.dart';
@@ -200,6 +203,72 @@ void main() {
     });
   });
 
+  const tall = [Size(350, 640), Size(360, 640), Size(390, 844), Size(480, 1000), Size(800, 1280), Size(1290, 640)];
+
+  group('Clock scene', () {
+    test('the gears end one tooth further per right answer', () {
+      final stage = ClockStage();
+      for (var n = 0; n < 5; n++) {
+        stage
+          ..answer(true)
+          ..step(1 / 60); // answered fast
+      }
+      for (var i = 0; i < 600 && stage.step(1 / 60); i++) {}
+      expect(stage.turn, 5);
+      stage.finish(passed: true);
+      var frames = 0;
+      while (stage.step(1 / 60)) {
+        expect(++frames, lessThan(400)); // the fireworks stop
+      }
+      stage.reset();
+      expect(stage.end, isNull);
+    });
+
+    test('fuse, dial and keys fit under each other', () {
+      for (final size in tall) {
+        final l = ClockLayout(size: size, padding: padding);
+        expect(l.keyHeight, greaterThanOrEqualTo(46), reason: '$size');
+        expect(l.radius, greaterThanOrEqualTo(80), reason: '$size');
+        expect(l.dial.dy - l.radius * 1.12, greaterThanOrEqualTo(l.fuseTop + 40), reason: '$size');
+        expect(l.dial.dy + l.radius * 1.12, lessThanOrEqualTo(l.bench), reason: '$size');
+        expect(l.fuse.length, greaterThan(size.width * 0.7), reason: '$size');
+        expect(l.keys + 4 * l.keyHeight + 3 * ClockLayout.keyGap, closeTo(size.height - padding.bottom - 12, 0.01), reason: '$size');
+      }
+    });
+  });
+
+  group('Star scene', () {
+    test('stars and their numbers stay in the sky, left to right', () {
+      for (final size in tall) {
+        for (var seed = 1; seed < 60; seed++) {
+          final l = SkyLayout(size: size, padding: padding, seed: seed);
+          expect(l.floor, lessThan(l.controls), reason: '$size');
+          for (var i = 0; i < 6; i++) {
+            final number = l.stars[i].dy + (l.up(i) ? -31 : 31) * l.unit;
+            expect(number - 14 * l.unit, greaterThanOrEqualTo(l.moons + 10), reason: '$size $seed');
+            expect(number + 14 * l.unit, lessThanOrEqualTo(l.floor - 48), reason: '$size $seed');
+            if (i > 0) expect(l.stars[i].dx - l.stars[i - 1].dx, greaterThan(30), reason: '$size $seed');
+          }
+        }
+      }
+    });
+
+    test('everything comes to rest', () {
+      final stage = SkyStage()..show();
+      for (var i = 0; i < 200 && stage.step(1 / 60); i++) {}
+      expect(stage.step(1 / 60), isFalse);
+      for (var i = 0; i < 6; i++) {
+        expect(stage.out(i), 1);
+      }
+      stage.answer(right: true);
+      expect(stage.step(1 / 60), isTrue);
+      stage.finish(passed: true);
+      for (var i = 0; i < 600 && stage.step(1 / 60); i++) {}
+      expect(stage.step(1 / 60), isFalse);
+      expect(SeriesLevels.rounds, 5); // one moon each
+    });
+  });
+
   group('Village', () {
     test('the first star lights something, and it only gets brighter', () {
       expect(villageLight(0, 90), 0);
@@ -211,7 +280,7 @@ void main() {
       expect(villageLight(400, 90), 1);
     });
 
-    test('signs stay on the screen and off the buildings', () {
+    test('the names stay on the screen and off the buildings', () {
       for (final width in const [320.0, 360.0, 412.0, 800.0]) {
         for (final text in const [1.0, 1.5]) {
           final l = VillageLayout(width: width, top: 30, text: text);

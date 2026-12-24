@@ -7,9 +7,14 @@
     <color name="muted">#A99DB5</color>
     <color name="pista">#A6E38E</color>
     <color name="haldi">#FFB547</color>
-    <!-- Widget pressed states -->
     <color name="pista_pressed">#8BC973</color>
-    <color name="pista_wash">#1FA6E38E</color>
-    <color name="pista_wash_pressed">#40A6E38E</color>
     <color name="pista_frame">#4DA6E38E</color>
+    <!-- Home screen widget: the village at night (same night as art/NightArt.kt) -->
+    <color name="night_ground">#0E1830</color>
+    <color name="night_deep">#080E1E</color>
+    <color name="night_text">#C4D2E6</color>
+    <color name="night_line">#38BECDF0</color>
+    <color name="night_pressed">#33BECDF0</color>
+    <color name="window_wash">#4DFFAA46</color>
+    <color name="window_pressed">#66FFAA46</color>
 </resources>

@@ -41,6 +41,12 @@ flutter:
     - shaders/tower.frag
     - shaders/village_map.frag
     - shaders/village_place.frag
+    - shaders/village_name.frag
+    - shaders/clock_room.frag
+    - shaders/gear.frag
+    - shaders/observatory.frag
+    - shaders/desk.frag
+    - shaders/letter.frag
   fonts:
     - family: Bricolage
       fonts:

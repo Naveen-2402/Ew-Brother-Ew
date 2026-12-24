@@ -121,7 +121,7 @@ void main() {
     c += vec3(0.030, 0.045, 0.090);
 
     // ---- The river.
-    float ry = uRiver + 15.0 * u * sin(p.x / (62.0 * u)) + 6.0 * u * sin(p.x / (23.0 * u) + 1.0);
+    float ry = uRiver - 15.0 * u * sin(p.x / (62.0 * u)) + 6.0 * u * sin(p.x / (23.0 * u) + 1.0);
     float rw = (19.0 + 3.0 * noise(vec2(p.x / (30.0 * u), 3.0))) * u;
     float rd = abs(p.y - ry) - rw;
     c = mix(c, vec3(0.215, 0.205, 0.220) * (0.7 + 0.6 * noise(p / (3.5 * u))), smoothstep(8.0 * u, 3.0 * u, rd));
@@ -142,7 +142,7 @@ void main() {
     c *= 1.0 - 0.40 * smoothstep(7.0 * u, 0.0, pd) * dry;
     c = mix(c, cobble(p, u), smoothstep(1.0, -1.0, pd) * dry);
     // The bridge over the river.
-    float bl = abs(p.y - (uRiver + 15.0 * u * sin(cx / (62.0 * u)) + 6.0 * u * sin(cx / (23.0 * u) + 1.0))) - 34.0 * u;
+    float bl = abs(p.y - (uRiver - 15.0 * u * sin(cx / (62.0 * u)) + 6.0 * u * sin(cx / (23.0 * u) + 1.0))) - 34.0 * u;
     float bd = max(abs(across) - 17.0 * u, bl);
     c *= 1.0 - 0.60 * smoothstep(10.0 * u, 0.0, max(abs(across - 5.0 * u) - 17.0 * u, bl)) * step(0.0, bd);
     if (bd < 1.0) {
@@ -156,7 +156,7 @@ void main() {
       c = mix(c, wd, smoothstep(0.8, -0.8, bd));
     }
 
-    // ---- Trees and bushes, never on the path, a place or the river.
+    // ---- Trees and bushes, never on the path, a place, its name or the river.
     vec2 g = p / (33.0 * u);
     for (int j = -1; j <= 1; j++) {
       for (int i = -1; i <= 1; i++) {
@@ -165,7 +165,8 @@ void main() {
         float row = (at.y - uHead) / uRow;
         float side = mod(floor(row), 2.0) < 0.5 ? -1.0 : 1.0;
         vec2 home = vec2(uSize.x * 0.5 + side * uSwing, uHead + (floor(row) + 0.55) * uRow);
-        float clear = step(35.0 * u, abs(at.x - path(at.y))) * step(1.0, length((at - home) / vec2(94.0 * u, uRow * 0.50))) * step(44.0 * u, abs(at.y - uRiver)) * step(uHead + 9.0 * u, at.y);
+        vec2 words = vec2(uSize.x * 0.5 - side * uSwing, uHead + (floor(row) + 0.72) * uRow); // the game's name
+        float clear = step(35.0 * u, abs(at.x - path(at.y))) * step(1.0, length((at - home) / vec2(94.0 * u, uRow * 0.50))) * step(1.0, length((at - words) / vec2(100.0 * u, uRow * 0.40))) * step(44.0 * u, abs(at.y - uRiver)) * step(uHead + 9.0 * u, at.y);
         if (hash(id + 3.0) < 0.62 || clear < 0.5) continue;
         float r = (8.0 + 9.0 * hash(id + 4.0)) * u;
         c *= 1.0 - 0.50 * smoothstep(1.3, 0.3, length((p - at - vec2(3.0 * u, r * 0.75)) / vec2(r * 1.15, r * 0.6)));

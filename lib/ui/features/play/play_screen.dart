@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -28,7 +29,7 @@ class PlayScreen extends StatefulWidget {
   State<PlayScreen> createState() => _PlayScreenState();
 }
 
-/// One place in the village.
+/// One place in the village. [title] has the line breaks of its letters.
 typedef _Game = ({String title, String body, LevelProgress? progress, Widget page});
 
 class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
@@ -39,6 +40,7 @@ class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
   bool _ready = false; // shaders loaded, or known not to run here
   ui.FragmentShader? _map;
   ui.FragmentShader? _place;
+  ui.FragmentShader? _name;
 
   int _solved = 0;
   LevelProgress _sprint = LevelProgress.parse('');
@@ -73,15 +75,18 @@ class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
   Future<void> _loadShaders() async {
     final map = await loadShader('shaders/village_map.frag');
     final place = await loadShader('shaders/village_place.frag');
+    final name = await loadShader('shaders/village_name.frag');
     if (!mounted) {
       map?.dispose();
       place?.dispose();
+      name?.dispose();
       return;
     }
     setState(() {
       _ready = true;
       _map = map;
       _place = place;
+      _name = name;
     });
   }
 
@@ -89,6 +94,7 @@ class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
   void dispose() {
     _map?.dispose();
     _place?.dispose();
+    _name?.dispose();
     super.dispose();
   }
 
@@ -146,34 +152,34 @@ class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
           page: const NightTheme(child: TowersScreen()),
         ),
         (
-          title: 'Make the Number',
+          title: 'Make the\nNumber',
           body: 'Fuse every number with + − × ÷ to hit the target.',
           progress: _make,
           page: const NightTheme(child: MakeNumberScreen()),
         ),
         (
-          title: 'Twin Walkers',
+          title: 'Twin\nWalkers',
           body: 'One swipe moves fire and moon, one of them mirrored.',
           progress: _twin,
           page: const NightTheme(child: TwinWalkersScreen()),
         ),
         (
-          title: 'Math Sprint',
+          title: 'Math\nSprint',
           body: '60 seconds of mental maths per level.',
           progress: _sprint,
-          page: const MathSprintScreen(),
+          page: const NightTheme(child: MathSprintScreen()),
         ),
         (
-          title: 'What comes next',
+          title: 'What comes\nnext',
           body: 'Spot the pattern in number series.',
           progress: _series,
-          page: const SeriesScreen(),
+          page: const NightTheme(child: SeriesScreen()),
         ),
         (
-          title: 'Think different',
+          title: 'Think\ndifferent',
           body: 'Riddles that need a sideways look.',
           progress: null,
-          page: const RiddlesScreen(),
+          page: const NightTheme(child: RiddlesScreen()),
         ),
       ];
 
@@ -245,7 +251,13 @@ class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
                 ),
               ),
               for (var i = 0; i < games.length; i++) ...[
-                // The building opens the game too; the sign speaks for both.
+                if (i == 0 || i == 5)
+                  Positioned(
+                    left: l.sign(i).left + (i == 0 ? 24 * l.unit : 0), // clear of the path
+                    bottom: l.height - l.sign(i).top + 4,
+                    child: Text(i == 0 ? 'Endless puzzles' : 'Quick games', style: skyText(13, 640)),
+                  ),
+                // The building opens the game too; the words speak for both.
                 Positioned.fromRect(
                   rect: Rect.fromCenter(center: l.at(i), width: l.scale * 2.1, height: l.row * 0.94),
                   child: GestureDetector(
@@ -256,10 +268,16 @@ class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
                 ),
                 Positioned.fromRect(
                   rect: l.sign(i),
-                  child: Center(
-                    child: _Sign(
+                  child: OverflowBox(
+                    alignment: Alignment.topLeft,
+                    maxHeight: double.infinity,
+                    child: _Words(
+                      place: i,
                       game: games[i],
-                      group: switch (i) { 0 => 'Endless puzzles', 5 => 'Quick games', _ => null },
+                      light: lights[i],
+                      letters: _name,
+                      width: l.sign(i).width,
+                      unit: l.unit,
                       solvedRiddles: _solved,
                       onTap: () => _open(games[i].page),
                     ),
@@ -283,71 +301,102 @@ int solvedCount(int mask) {
   return n;
 }
 
-/// The sign across the path from a place: its name, what you do there and how far you are.
-class _Sign extends StatelessWidget {
-  const _Sign({required this.game, required this.group, required this.solvedRiddles, required this.onTap});
+/// Across the path from a place: its name in letters made of what the game is made of, what you do
+/// there and how far you are, straight on the meadow. A lantern lights once you've started.
+class _Words extends StatefulWidget {
+  const _Words({
+    required this.place,
+    required this.game,
+    required this.light,
+    required this.letters,
+    required this.width,
+    required this.unit,
+    required this.solvedRiddles,
+    required this.onTap,
+  });
 
+  final int place;
   final _Game game;
-
-  /// Shown above the first game of its kind.
-  final String? group;
+  final double light;
+  final ui.FragmentShader? letters;
+  final double width;
+  final double unit;
   final int solvedRiddles;
   final VoidCallback onTap;
 
-  /// "Level 12 · 30" and a star for the endless games.
-  Widget _stat(Color color) {
-    final style = ewText(13, 700, color: color);
-    final p = game.progress;
-    if (p == null) return Text('$solvedRiddles of ${riddles.length} solved', style: style);
-    if (p.solvedCount == 0) return Text('Start at level 1', style: style);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(child: Text('Level ${p.unlocked}  ·  ${p.totalStars}', style: style)),
-        const SizedBox(width: 3),
-        Icon(Icons.star_rounded, size: 15, color: color, semanticLabel: 'stars'),
-      ],
-    );
-  }
+  @override
+  State<_Words> createState() => _WordsState();
+}
+
+class _WordsState extends State<_Words> {
+  bool _pressed = false;
+
+  void _press(bool on) => setState(() => _pressed = on);
 
   @override
   Widget build(BuildContext context) {
     final c = context.ew;
-    final group = this.group;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (group != null)
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 5),
-            child: Text(group, style: skyText(12.5, 680)),
-          ),
-        Material(
-          color: const Color(0xD9101826),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0x40BFD0F0)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 11, 12, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    final game = widget.game;
+    final p = game.progress;
+    final started = p == null ? widget.solvedRiddles > 0 : p.solvedCount > 0;
+    final level = p == null
+        ? '${widget.solvedRiddles} of ${riddles.length} solved'
+        : (started ? 'Level ${p.unlocked}  ·  ${p.totalStars}' : 'Start at level 1');
+    final scale = MediaQuery.textScalerOf(context).scale(100) / 100;
+    final (fontSize, box) = NamePainter.fit(
+      game.title,
+      (game.title.contains('\n') ? 33 : 42) * math.max(widget.unit, scale),
+      widget.width - 4,
+    );
+    final color = started ? c.warn : c.text.withValues(alpha: 0.85);
+    return Semantics(
+      button: true,
+      label: '${game.title.replaceAll('\n', ' ')}. ${game.body} $level${p != null && started ? ' stars' : ''}',
+      excludeSemantics: true,
+      onTap: widget.onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _press(true),
+        onTapUp: (_) => _press(false),
+        onTapCancel: () => _press(false),
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: _pressed ? 0.95 : 1,
+          duration: const Duration(milliseconds: 110),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              RepaintBoundary(
+                child: CustomPaint(
+                  size: box,
+                  painter: NamePainter(
+                    place: widget.place,
+                    name: game.title,
+                    fontSize: fontSize,
+                    light: widget.light,
+                    shader: widget.letters,
+                  ),
+                ),
+              ),
+              SizedBox(height: fontSize * 0.13 + 7),
+              Text(game.body, style: skyText(13, 520, height: 1.3)),
+              const SizedBox(height: 7),
+              Row(
                 children: [
-                  Text(game.title, style: ewText(16.5, 720, color: c.text, height: 1.2)),
-                  const SizedBox(height: 3),
-                  Text(game.body, style: ewText(12.5, 460, color: c.text.withValues(alpha: 0.78), height: 1.3)),
-                  const SizedBox(height: 7),
-                  _stat(c.warn),
+                  CustomPaint(size: const Size(14, 20), painter: LanternPainter(lit: started)),
+                  const SizedBox(width: 8),
+                  Flexible(child: Text(level, style: skyText(13.5, 700).copyWith(color: color))),
+                  if (p != null && started) ...[
+                    const SizedBox(width: 3),
+                    Icon(Icons.star_rounded, size: 15, color: color),
+                  ],
                 ],
               ),
-            ),
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
 }

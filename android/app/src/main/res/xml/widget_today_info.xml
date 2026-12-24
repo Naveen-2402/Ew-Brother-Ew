@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Default size 4x3 (the full widget). It can be resized down to 2x2; TodayWidget.kt then shows
-  the medium (ring + top task + habits) or small (ring only) layout.
+  the medium (moon, top tasks, habits) or small (moon only) layout.
   previewLayout is the live preview in the Android 12+ widget picker.
 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"

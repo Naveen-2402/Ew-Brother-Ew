@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- "+" (widget): a warm lamp. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
         <shape android:shape="oval">
-            <solid android:color="@color/pista_pressed" />
+            <solid android:color="#D98C24" />
         </shape>
     </item>
     <item>
         <shape android:shape="oval">
-            <solid android:color="@color/pista" />
+            <gradient
+                android:angle="270"
+                android:endColor="#F0A030"
+                android:startColor="#FFE2A0" />
         </shape>
     </item>
 </selector>

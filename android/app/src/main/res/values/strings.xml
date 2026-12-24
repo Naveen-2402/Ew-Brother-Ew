@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="a11y_description">Counts Instagram Reels and YouTube Shorts, shows a short pause every few reels, and blocks chosen apps during focus hours. It only looks at which screen is open and when you move to the next reel. Nothing leaves this phone.</string>
-    <string name="widget_description">Reels today as a ring, your habits and top tasks. Tap to tick, + to add a task. Resize it for a smaller version.</string>
+    <string name="widget_description">A village at night: reels today as a moon that fills up, your habits as windows that light up, and your top tasks. Tap to tick, + to add a task. Resize it for a smaller version.</string>
     <string name="shortcut_focus">Focus</string>
     <string name="shortcut_focus_long">Start a focus session</string>
 </resources>

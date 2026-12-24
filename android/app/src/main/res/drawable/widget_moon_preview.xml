@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The moon shown in the widget picker, and until TodayWidget.kt has painted the real one. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp" android:height="96dp" android:viewportWidth="96" android:viewportHeight="96">
+    <path android:fillColor="#27345F" android:pathData="M48,2a46,46 0,1 1,0 92a46,46 0,1 1,0 -92z" />
+    <path android:fillColor="#EBD9A8" android:pathData="M48,2a46,46 0,0 1,0 92a14,46 0,0 0,0 -92z" />
+    <path android:fillColor="#40B99A62" android:pathData="M67,48a10,10 0,1 1,0 20a10,10 0,1 1,0 -20zM70,22a6,6 0,1 1,0 12a6,6 0,1 1,0 -12z" />
+</vector>

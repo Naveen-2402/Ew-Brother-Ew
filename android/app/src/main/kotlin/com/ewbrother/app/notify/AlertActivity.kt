@@ -1,8 +1,5 @@
 package com.ewbrother.app.notify
 
-import android.animation.ObjectAnimator
-import android.animation.PropertyValuesHolder
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -11,22 +8,21 @@ import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import com.ewbrother.app.R
+import com.ewbrother.app.art.NightSceneView
 import com.ewbrother.app.widget.TodayWidget
 import java.lang.ref.WeakReference
 
 /**
  * An alert full screen, over the lock screen (the alert notification's full-screen intent; the
- * notification also opens it): live clock, a bell with two pulse rings, the kind and the title,
+ * notification also opens it): live clock, a bell tower ringing over the village, the kind and the title,
  * then Done / Snooze 10 min / Dismiss. The buttons send the notification's own broadcasts, which
  * stop the sound; then it shows the next ringing alert or closes, also when an alert is answered
  * on its notification instead. Back just closes it: [AlertService] keeps ringing until answered.
  */
 class AlertActivity : Activity() {
 
-    private val pulses = ArrayList<ValueAnimator>()
     private var shownId = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,27 +36,21 @@ class AlertActivity : Activity() {
         }
         setContentView(R.layout.alert_activity)
         keepPaddingClearOfBars(findViewById(R.id.alert_root))
+        standTowerOnTheGround()
         // The app's font, as on the widget.
         findViewById<TextView>(R.id.alert_time).typeface = TodayWidget.font(this, 700, 82)
         findViewById<TextView>(R.id.alert_title).typeface = TodayWidget.font(this, 760, 90)
         findViewById<TextView>(R.id.alert_done).typeface = TodayWidget.font(this, 700, 100)
-        // Two rings growing out of the bell and fading, half a beat apart.
-        listOf(R.id.alert_pulse1, R.id.alert_pulse2).forEachIndexed { i, id ->
-            pulses += ObjectAnimator.ofPropertyValuesHolder(
-                findViewById<View>(id),
-                PropertyValuesHolder.ofFloat(View.SCALE_X, 0.8f, 1.45f),
-                PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.8f, 1.45f),
-                PropertyValuesHolder.ofFloat(View.ALPHA, 0.7f, 0f),
-            ).apply {
-                duration = 1800
-                startDelay = i * 900L
-                repeatCount = ValueAnimator.INFINITE
-                interpolator = DecelerateInterpolator()
-                start()
-            }
-        }
         current = WeakReference(this)
         show(AlertService.Ring.from(intent))
+    }
+
+    /** The village behind stands at the foot of the tower, wherever the title's length puts it. */
+    private fun standTowerOnTheGround() {
+        val scene = findViewById<NightSceneView>(R.id.alert_scene)
+        val tower = findViewById<View>(R.id.alert_tower)
+        // The tower is a child of alert_root, which fills the same frame as the scene.
+        tower.addOnLayoutChangeListener { _, _, _, _, bottom, _, _, _, _ -> scene.horizon = bottom.toFloat() }
     }
 
     /**
@@ -91,7 +81,6 @@ class AlertActivity : Activity() {
     }
 
     override fun onDestroy() {
-        pulses.forEach { it.cancel() }
         if (current?.get() === this) current = null
         super.onDestroy()
     }

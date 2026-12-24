@@ -8,13 +8,12 @@ import android.util.TypedValue
 
 /** Colours and type for native overlays. Same tokens as lib/ui/core/tokens.dart. */
 object OverlayStyle {
-    // Pause overlay: calm "night tide" blue, no flashing.
-    val TIDE = Color.parseColor("#17283A")
-    val TIDE_RAISED = Color.parseColor("#20364C")
-    val RING = Color.parseColor("#8FB8DE")
-    val RING_TRACK = Color.parseColor("#2B4560")
+    // On the village at night (pause screen, widget); the pictures' own colours are in art/NightArt.kt.
     val TEXT = Color.parseColor("#EAF2FA")
-    val TEXT_MUTED = Color.parseColor("#9DB3C8")
+    val NIGHT_TEXT = Color.parseColor("#C4D2E6")
+    val NIGHT_DIM = Color.parseColor("#98A6C6")
+    val MOONLIGHT = Color.parseColor("#FFE2A0")
+    val WINDOW_LIGHT = Color.parseColor("#FFDF9A")
 
     // App palette (bubble, gates).
     val BRINJAL = Color.parseColor("#1C1524")

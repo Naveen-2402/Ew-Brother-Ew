@@ -1,142 +1,167 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Medium widget (4x2): ring on the left; 2 tasks, then 2 habit chips and + on the right. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Medium widget (4x2): the village at night, the moon on the left; 2 tasks, then 2 habit chips and + on the right. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/widget_bg"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:padding="12dp">
+    android:background="@drawable/widget_bg">
+
+    <!-- The village at night, painted by TodayWidget.kt -->
+    <ImageView
+        android:id="@+id/w_scene"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_scene_preview" />
 
     <LinearLayout
-        android:id="@+id/w_header"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:gravity="center_horizontal"
-        android:orientation="vertical">
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="8dp">
 
-        <ImageView
-            android:id="@+id/w_ring"
-            android:layout_width="68dp"
-            android:layout_height="68dp"
-            android:contentDescription="Reels today"
-            android:src="@drawable/widget_ring_preview" />
-
-        <TextView
-            android:id="@+id/w_split"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:maxLines="1"
-            android:text="IG 0 · YT 0"
-            android:textColor="@color/muted"
-            android:textSize="11sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
-
-        <TextView
-            android:id="@+id/w_empty"
-            android:layout_width="match_parent"
-            android:layout_height="30dp"
-            android:background="@drawable/widget_row_bg"
-            android:ellipsize="end"
-            android:gravity="center_vertical"
-            android:maxLines="1"
-            android:paddingStart="12dp"
-            android:paddingEnd="12dp"
-            android:text="No tasks today."
-            android:textColor="@color/muted"
-            android:textSize="13sp"
-            android:visibility="gone" />
-
-        <!-- The first row's 4dp top margin is cancelled by this column's -4dp. -->
         <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="-4dp"
+            android:id="@+id/w_header"
+            android:layout_width="76dp"
+            android:layout_height="match_parent"
+            android:gravity="center_horizontal"
             android:orientation="vertical">
 
-            <LinearLayout
-                android:id="@+id/w_task1"
-                style="@style/WidgetTaskRow">
+            <ImageView
+                android:id="@+id/w_ring"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:contentDescription="Reels today"
+                android:scaleType="fitStart"
+                android:src="@drawable/widget_moon_preview" />
 
-                <ImageView
-                    android:id="@+id/w_task1_icon"
-                    style="@style/WidgetTaskIcon"
-                    android:importantForAccessibility="no" />
-
-                <TextView
-                    android:id="@+id/w_task1_text"
-                    style="@style/WidgetTaskText" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/w_task2"
-                style="@style/WidgetTaskRow">
-
-                <ImageView
-                    android:id="@+id/w_task2_icon"
-                    style="@style/WidgetTaskIcon"
-                    android:importantForAccessibility="no" />
-
-                <TextView
-                    android:id="@+id/w_task2_text"
-                    style="@style/WidgetTaskText" />
-            </LinearLayout>
+            <TextView
+                android:id="@+id/w_split"
+                android:layout_width="match_parent"
+                android:layout_height="15dp"
+                android:layout_marginTop="8dp"
+                android:autoSizeMaxTextSize="11sp"
+                android:autoSizeMinTextSize="7sp"
+                android:autoSizeStepGranularity="0.5sp"
+                android:autoSizeTextType="uniform"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:text="IG 0 · YT 0"
+                android:textColor="@color/night_text"
+                android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Habit chips, then +. -->
         <LinearLayout
-            android:id="@+id/w_habits"
-            android:layout_width="match_parent"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:gravity="end|center_vertical"
-            android:orientation="horizontal">
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-            <LinearLayout
-                android:id="@+id/w_habit1"
-                style="@style/WidgetHabitChip">
-
-                <ImageView
-                    android:id="@+id/w_habit1_tick"
-                    style="@style/WidgetHabitTick"
-                    android:importantForAccessibility="no" />
-
-                <TextView
-                    android:id="@+id/w_habit1_text"
-                    style="@style/WidgetHabitText" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/w_habit2"
-                style="@style/WidgetHabitChip">
-
-                <ImageView
-                    android:id="@+id/w_habit2_tick"
-                    style="@style/WidgetHabitTick"
-                    android:importantForAccessibility="no" />
-
-                <TextView
-                    android:id="@+id/w_habit2_text"
-                    style="@style/WidgetHabitText" />
-            </LinearLayout>
-
-            <ImageView
-                android:id="@+id/w_add"
-                android:layout_width="30dp"
+            <TextView
+                android:id="@+id/w_empty"
+                android:layout_width="match_parent"
                 android:layout_height="30dp"
-                android:background="@drawable/widget_add_bg"
-                android:contentDescription="Add a task"
-                android:padding="7dp"
-                android:src="@drawable/ic_w_add" />
+                android:background="@drawable/widget_row_bg"
+                android:ellipsize="end"
+                android:gravity="center_vertical"
+                android:maxLines="1"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
+                android:text="No tasks today."
+                android:textColor="@color/night_text"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <!-- The first row's 4dp top margin is cancelled by this column's -4dp. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="-4dp"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/w_task1"
+                    style="@style/WidgetTaskRow">
+
+                    <ImageView
+                        android:id="@+id/w_task1_icon"
+                        style="@style/WidgetTaskIcon"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:id="@+id/w_task1_text"
+                        style="@style/WidgetTaskText" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/w_task2"
+                    style="@style/WidgetTaskRow">
+
+                    <ImageView
+                        android:id="@+id/w_task2_icon"
+                        style="@style/WidgetTaskIcon"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:id="@+id/w_task2_text"
+                        style="@style/WidgetTaskText" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Habit chips, then +. -->
+            <LinearLayout
+                android:id="@+id/w_habits"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="end|center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:id="@+id/w_habit1"
+                    style="@style/WidgetHabitChip">
+
+                    <ImageView
+                        android:id="@+id/w_habit1_tick"
+                        style="@style/WidgetHabitTick"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:id="@+id/w_habit1_text"
+                        style="@style/WidgetHabitText" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/w_habit2"
+                    style="@style/WidgetHabitChip">
+
+                    <ImageView
+                        android:id="@+id/w_habit2_tick"
+                        style="@style/WidgetHabitTick"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:id="@+id/w_habit2_text"
+                        style="@style/WidgetHabitText" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/w_add"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="@drawable/widget_add_bg"
+                    android:contentDescription="Add a task"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_w_add" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

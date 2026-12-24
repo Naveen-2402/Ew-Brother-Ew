@@ -3,11 +3,13 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme.dart';
 import 'game_scene.dart';
 
 /// The Play tab as a village at night: a path winds past one place per game, and stars light the
 /// windows. The land and the places (shaders/village_map.frag, village_place.frag) are one still
-/// picture; smoke, firelight and fireflies are drawn over it.
+/// picture; smoke, firelight and fireflies are drawn over it. Each game's name stands in the
+/// meadow as letters made of what the game is made of (village_name.frag).
 
 /// How many places there are, in the order of uKind in village_place.frag.
 const villagePlaces = 8;
@@ -22,9 +24,9 @@ class VillageLayout {
   VillageLayout({required this.width, required double top, required double text}) {
     unit = math.min(width, 480) / 360;
     head = top + 132 * math.max(unit, text);
-    row = math.max(172 * text, 160 * unit);
+    row = math.max(204 * text, 190 * unit);
     swing = width * 0.24;
-    river = head + 5 * row + 4;
+    river = head + 5 * row + 28 * unit;
     height = head + villagePlaces * row + 28;
   }
 
@@ -45,12 +47,12 @@ class VillageLayout {
   /// The middle of a place.
   Offset at(int place) => Offset(width / 2 + (left(place) ? -swing : swing), head + (place + 0.42) * row);
 
-  /// The sign across the path from it.
+  /// The name and the words across the path from it, below where the path comes in.
   Rect sign(int place) {
     final gap = scale * 1.24;
     final w = math.min(340.0, width / 2 + swing - gap - 12);
-    final y = head + place * row;
-    return left(place) ? Rect.fromLTWH(at(place).dx + gap, y, w, row) : Rect.fromLTWH(at(place).dx - gap - w, y, w, row);
+    final x = left(place) ? at(place).dx + gap : at(place).dx - gap - w;
+    return Rect.fromLTWH(x, head + (place + 0.40) * row, w, row * 0.66);
   }
 }
 
@@ -99,6 +101,25 @@ class VillagePainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 24 * l.unit,
       );
+    }
+    for (var i = 0; i < villagePlaces; i++) {
+      // The meadow is darker under the words, so they stay easy to read.
+      final words = l.sign(i);
+      canvas.save();
+      canvas.translate(words.center.dx, words.center.dy);
+      canvas.scale(words.width * 0.66, words.height * 0.72);
+      canvas.drawCircle(
+        Offset.zero,
+        1,
+        Paint()
+          ..shader = ui.Gradient.radial(
+            Offset.zero,
+            1,
+            const [Color(0xA6060E18), Color(0x73060E18), Color(0x00060E18)],
+            const [0, 0.6, 1],
+          ),
+      );
+      canvas.restore();
     }
     for (var i = 0; i < villagePlaces; i++) {
       final at = l.at(i);
@@ -183,4 +204,130 @@ class VillageLifePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(VillageLifePainter old) => true;
+}
+
+/// How the letters of a name are built, per place: their sides, their lit top edge, the light they
+/// give off, and a plain face for phones without shaders.
+const _letters = [
+  (side: Color(0xFF1D5F94), lip: Color(0xFFFFFFFF), glow: Color(0xFF59D6FF), face: Color(0xFFA6E4FF)),
+  (side: Color(0xFF1D5A3A), lip: Color(0xFFD9F5E6), glow: Color(0xFF6DFF8A), face: Color(0xFF7BE06A)),
+  (side: Color(0xFF6B4038), lip: Color(0xFFFFE8CC), glow: Color(0xFFFFB45C), face: Color(0xFFF0C090)),
+  (side: Color(0xFF5A1608), lip: Color(0xFFFFC070), glow: Color(0xFFFF6A1E), face: Color(0xFFFF8A2E)),
+  (side: Color(0xFF7A2A18), lip: Color(0xFFFFE3A0), glow: Color(0xFFFF9A5C), face: Color(0xFFFFA04A)),
+  (side: Color(0xFF6B3C0C), lip: Color(0xFFFFF3C4), glow: Color(0xFFFFC75C), face: Color(0xFFF0B848)),
+  (side: Color(0xFF241C66), lip: Color(0xFFC3CCFF), glow: Color(0xFF8D8DFF), face: Color(0xFFA29CF0)),
+  (side: Color(0xFF8D6F4C), lip: Color(0xFFFFFAF0), glow: Color(0xFFFFD9A0), face: Color(0xFFF7EAD0)),
+];
+
+/// A game's name as solid letters standing in the meadow.
+class NamePainter extends CustomPainter {
+  NamePainter({required this.place, required this.name, required this.fontSize, required this.light, required this.shader});
+
+  final int place;
+
+  /// With its line breaks.
+  final String name;
+  final double fontSize;
+
+  /// 0 to 1: the stars earned.
+  final double light;
+  final ui.FragmentShader? shader;
+
+  /// Height of one line, in font sizes.
+  static const _tall = 0.94;
+
+  static TextPainter _text(String name, double fontSize, Color color, [List<Shadow>? shadows]) => TextPainter(
+        text: TextSpan(
+          text: name,
+          style: ewText(fontSize, 800, width: 75, color: color, height: _tall).copyWith(shadows: shadows),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+
+  /// The biggest letters up to [most] that fit in [width], and the size they take.
+  static (double fontSize, Size size) fit(String name, double most, double width) {
+    final t = _text(name, most, const Color(0xFFFFFFFF));
+    final k = math.min(1.0, width / t.width);
+    final size = Size(width, t.height * k);
+    t.dispose();
+    return (most * k, size);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final look = _letters[place];
+    final deep = fontSize * 0.13;
+    void draw(Color color, Offset at, [List<Shadow>? shadows]) {
+      final t = _text(name, fontSize, color, shadows);
+      t.paint(canvas, at);
+      t.dispose();
+    }
+
+    // The sides, one copy per half px, with the shadow on the grass and the glow around it.
+    draw(look.side, Offset(0, deep), [
+      Shadow(color: look.glow.withValues(alpha: 0.30 + 0.35 * light), blurRadius: fontSize * 0.55),
+      Shadow(color: const Color(0xCC000000), blurRadius: fontSize * 0.14, offset: Offset(fontSize * 0.08, fontSize * 0.12)),
+    ]);
+    for (var y = deep - 0.5; y > 0; y -= 0.5) {
+      draw(look.side, Offset(0, y));
+    }
+    draw(look.lip, const Offset(0, -1));
+    final s = shader;
+    if (s == null) {
+      draw(look.face, Offset.zero);
+      return;
+    }
+    final all = (Offset.zero & size).inflate(fontSize * 0.2);
+    canvas.saveLayer(all, Paint());
+    draw(const Color(0xFFFFFFFF), Offset.zero);
+    // The order of the uniforms in the shader file.
+    s
+      ..setFloat(0, fontSize * _tall)
+      ..setFloat(1, place.toDouble())
+      ..setFloat(2, light);
+    canvas.drawRect(
+      all,
+      Paint()
+        ..blendMode = BlendMode.srcIn
+        ..shader = s,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(NamePainter old) =>
+      old.name != name || old.fontSize != fontSize || old.light != light || old.shader != shader;
+}
+
+/// The lantern beside a game's level: dark until the first level is solved.
+class LanternPainter extends CustomPainter {
+  LanternPainter({required this.lit});
+
+  final bool lit;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 14, size.height / 20);
+    if (lit) paintGlow(canvas, const Offset(7, 12), 21, const Color(0xFFFFB450), 0.60);
+    canvas.drawArc(
+      const Rect.fromLTWH(3.8, 1, 6.4, 6.4),
+      math.pi,
+      math.pi,
+      false,
+      Paint()
+        ..color = const Color(0xFFB98A4A)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+    canvas.drawRect(const Rect.fromLTWH(3, 6.4, 8, 10.8), Paint()..color = lit ? const Color(0xFFFFD27A) : const Color(0xFF26344A));
+    if (lit) canvas.drawOval(const Rect.fromLTWH(5, 8.2, 4, 7.4), Paint()..color = const Color(0xFFFFF6D8));
+    final iron = Paint()..color = const Color(0xFF7A5530);
+    canvas.drawRect(const Rect.fromLTWH(2, 4.2, 10, 2.4), iron);
+    canvas.drawRect(const Rect.fromLTWH(2, 17, 10, 2.4), iron);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(LanternPainter old) => old.lit != lit;
 }

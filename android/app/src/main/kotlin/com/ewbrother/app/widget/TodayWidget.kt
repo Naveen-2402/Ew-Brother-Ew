@@ -10,35 +10,43 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StrikethroughSpan
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import com.ewbrother.app.MainActivity
 import com.ewbrother.app.R
+import com.ewbrother.app.art.NightArt
 import com.ewbrother.app.data.Keys
 import com.ewbrother.app.data.LogicalDay
 import com.ewbrother.app.data.Store
 import com.ewbrother.app.notify.ActionReceiver
 import com.ewbrother.app.notify.Notifier
 import com.ewbrother.app.overlay.OverlayStyle
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * F7: home screen widget. Reels today as a ring (same colours and limit as the floating counter),
- * habits with a tick (or, for habits done several times a day, a count ring with − and +),
- * the top tasks as rows. Tap a task or habit to tick it, tap again to untick. The section titles
- * open the Habits and Tasks tabs, + adds a task, the ring opens the app.
+ * F7: home screen widget: the village at night. Reels today are a moon that fills up toward the limit
+ * (cream, amber past 60%, red past 85%, the floating counter's steps). Each habit is a window that
+ * lights up when it's done (habits done several times a day fill up with light, with − and +), and
+ * the village lights up with them. The top tasks are rows. Tap a task or habit to tick it, tap again
+ * to untick. The section titles open the Habits and Tasks tabs, + adds a task, the moon opens the app.
+ * The picture is painted here (art/NightArt.kt) as a bitmap; nothing on the widget moves.
  *
- * Three layouts by size: small (ring only), medium (ring, 2 tasks, 2 habits, +) and large
+ * Three layouts by size: small (moon only), medium (moon, 2 tasks, 2 habits, +) and large
  * (up to 4 habits in 2 columns, then tasks in the rows left: 4 rows in all). Android 12+
  * switches between them by itself; older versions pick one from the size the launcher reports,
  * again on every resize. On Android 12+ the large one scrolls instead: habits (1 or 2 rows high)
@@ -81,8 +89,8 @@ class TodayWidget : AppWidgetProvider() {
         val tasks: List<Store.WidgetTask>,
         val tasksLeft: Int,
         val habits: List<Store.HabitItem>,
-        /** Count ring per habit (same order) done several times a day and not done yet; null otherwise. */
-        val habitRings: List<Bitmap?>,
+        /** Window filling up per habit (same order) done several times a day and not done yet; null otherwise. */
+        val habitWindows: List<Bitmap?>,
     )
 
     /** Sets a tap: fixed rows get their own broadcast, list rows a fill-in for the list's template. */
@@ -125,11 +133,20 @@ class TodayWidget : AppWidgetProvider() {
         private const val MEDIUM_MIN_WIDTH = 200f
         private const val LARGE_MIN_HEIGHT = 260f
 
+        /** Height of the picture behind the large widget's header (w_scene in widget_today*.xml). */
+        private const val LARGE_STRIP = 70
+
         @Volatile
         private var lastPush = 0L
 
         /** Cheap enough to call after every change; reel-count pushes are throttled to 1 per 3 s. */
         fun updateAll(ctx: Context, throttled: Boolean = false) {
+            // Painting the village takes a moment: never on the main thread.
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                val app = ctx.applicationContext
+                Store.runIo { updateAll(app, throttled) }
+                return
+            }
             val now = System.currentTimeMillis()
             if (throttled && now - lastPush < 3000) return
             lastPush = now
@@ -137,8 +154,7 @@ class TodayWidget : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(ComponentName(ctx, TodayWidget::class.java))
             if (ids.isEmpty()) return
             val data = load(ctx)
-            val ring = ringBitmap(ctx, data)
-            for (id in ids) manager.updateAppWidget(id, viewsFor(ctx, manager, id, data, ring))
+            for (id in ids) manager.updateAppWidget(id, viewsFor(ctx, manager, id, data))
         }
 
         private fun load(ctx: Context): Data {
@@ -164,39 +180,41 @@ class TodayWidget : AppWidgetProvider() {
                 tasks = store.widgetTasks(LIST_MAX, today, dayStart),
                 tasksLeft = store.tasksLeft(today),
                 habits = habits,
-                habitRings = habits.take(LIST_MAX).map { if (it.multi && !it.done) habitRing(ctx, it.count, it.target) else null },
+                habitWindows = habits.take(LIST_MAX).map { if (it.multi && !it.done) habitWindow(ctx, it.count, it.target) else null },
             )
         }
 
-        private fun viewsFor(ctx: Context, manager: AppWidgetManager, id: Int, d: Data, ring: Bitmap): RemoteViews {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                // The launcher shows the biggest layout that fits the widget's current size.
-                return RemoteViews(
-                    mapOf(
-                        SizeF(100f, 100f) to build(ctx, Size.SMALL, d, ring),
-                        SizeF(MEDIUM_MIN_WIDTH, 100f) to build(ctx, Size.MEDIUM, d, ring),
-                        SizeF(MEDIUM_MIN_WIDTH, LARGE_MIN_HEIGHT) to build(ctx, Size.LARGE, d, ring),
-                    )
-                )
-            }
+        private fun viewsFor(ctx: Context, manager: AppWidgetManager, id: Int, d: Data): RemoteViews {
             // Portrait size: narrowest width, tallest height. 0 = launcher didn't say: use the default.
             val o = manager.getAppWidgetOptions(id)
             val w = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
             val h = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                // The launcher shows the biggest layout that fits the widget's current size.
+                return RemoteViews(
+                    mapOf(
+                        SizeF(100f, 100f) to build(ctx, Size.SMALL, d, w, h),
+                        SizeF(MEDIUM_MIN_WIDTH, 100f) to build(ctx, Size.MEDIUM, d, w, h),
+                        SizeF(MEDIUM_MIN_WIDTH, LARGE_MIN_HEIGHT) to build(ctx, Size.LARGE, d, w, h),
+                    )
+                )
+            }
             val size = when {
                 w <= 0 || h <= 0 -> Size.LARGE
                 w < MEDIUM_MIN_WIDTH -> Size.SMALL
                 h < LARGE_MIN_HEIGHT -> Size.MEDIUM
                 else -> Size.LARGE
             }
-            return build(ctx, size, d, ring)
+            return build(ctx, size, d, w, h)
         }
 
-        private fun build(ctx: Context, size: Size, d: Data, ring: Bitmap): RemoteViews {
+        /** [w] x [h] dp: the widget's size on the home screen (0 = unknown), for the picture. */
+        private fun build(ctx: Context, size: Size, d: Data, w: Int, h: Int): RemoteViews {
             // Lists in a widget need RemoteCollectionItems (Android 12+); older versions keep the fixed rows.
             val scroll = size == Size.LARGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val v = RemoteViews(ctx.packageName, if (scroll) R.layout.widget_today_scroll else size.layout)
-            v.setImageViewBitmap(R.id.w_ring, ring)
+            v.setImageViewBitmap(R.id.w_scene, scene(ctx, size, w, h, d))
+            v.setImageViewBitmap(R.id.w_ring, moonBitmap(ctx, d, caption = size != Size.LARGE))
             v.setContentDescription(R.id.w_ring, "${d.reels} reels today. Opens the app.")
             v.setOnClickPendingIntent(R.id.w_header, Notifier.openApp(ctx))
             v.setTextViewText(
@@ -208,14 +226,16 @@ class TodayWidget : AppWidgetProvider() {
             v.setOnClickPendingIntent(R.id.w_add, openIntent(ctx, MainActivity.ACTION_ADD_TASK, REQ_ADD_TASK))
 
             if (size == Size.LARGE) {
+                // The moon is too small here for words, so the limit stands next to it.
+                v.setTextViewText(R.id.w_title, if (d.limitOn) "Today · limit ${d.ringMax}" else "Today")
                 val habitsHead = if (d.habits.isEmpty()) View.GONE else View.VISIBLE
                 v.setViewVisibility(R.id.w_habits_head, habitsHead)
                 v.setViewVisibility(R.id.w_habits, habitsHead)
                 v.setTextViewText(R.id.w_habits_head, "Habits · ${d.habits.count { it.done }} of ${d.habits.size} done  ›")
-                v.setTextColor(R.id.w_habits_head, OverlayStyle.PISTA)
+                v.setTextColor(R.id.w_habits_head, OverlayStyle.WINDOW_LIGHT)
                 v.setOnClickPendingIntent(R.id.w_habits_head, openIntent(ctx, MainActivity.ACTION_OPEN_HABITS, REQ_OPEN_HABITS))
                 v.setTextViewText(R.id.w_tasks_head, if (d.tasksLeft == 0) "Tasks · all done  ›" else "Tasks · ${d.tasksLeft} left  ›")
-                v.setTextColor(R.id.w_tasks_head, if (d.tasksLeft == 0) OverlayStyle.PISTA else OverlayStyle.TEXT_MUTED_APP)
+                v.setTextColor(R.id.w_tasks_head, if (d.tasksLeft == 0) OverlayStyle.PISTA else OverlayStyle.NIGHT_TEXT)
                 v.setOnClickPendingIntent(R.id.w_tasks_head, openIntent(ctx, MainActivity.ACTION_OPEN_TASKS, REQ_OPEN_TASKS))
             }
             v.setViewVisibility(R.id.w_empty, if (d.tasks.isEmpty()) View.VISIBLE else View.GONE)
@@ -243,7 +263,7 @@ class TodayWidget : AppWidgetProvider() {
                 val h = d.habits.getOrNull(i)
                 v.setViewVisibility(ids[0], if (h == null) View.GONE else View.VISIBLE)
                 // Medium has no − and +: tap the cell to tick or add one.
-                if (h != null) bindHabit(v, ids, h, d.habitRings.getOrNull(i), size == Size.LARGE, i, tap)
+                if (h != null) bindHabit(v, ids, h, d.habitWindows.getOrNull(i), size == Size.LARGE, i, tap)
             }
             return v
         }
@@ -276,7 +296,7 @@ class TodayWidget : AppWidgetProvider() {
             val habitItems = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true)
             habits.forEachIndexed { i, h ->
                 val row = RemoteViews(ctx.packageName, R.layout.widget_item_habit)
-                bindHabit(row, HABIT_ITEM_IDS, h, d.habitRings.getOrNull(i), true, i, tap)
+                bindHabit(row, HABIT_ITEM_IDS, h, d.habitWindows.getOrNull(i), true, i, tap)
                 habitItems.addItem(h.id, row)
             }
             v.setRemoteAdapter(R.id.w_habits, habitItems.build())
@@ -303,7 +323,7 @@ class TodayWidget : AppWidgetProvider() {
                 struck.setSpan(StrikethroughSpan(), 0, struck.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 v.setImageViewResource(icon, R.drawable.ic_w_done)
                 v.setTextViewText(text, struck)
-                v.setTextColor(text, OverlayStyle.TEXT_MUTED_APP)
+                v.setTextColor(text, OverlayStyle.NIGHT_DIM)
                 v.setContentDescription(row, "Done today: ${t.title}. Tap to untick.")
             } else {
                 v.setImageViewResource(icon, if (t.starred) R.drawable.ic_w_star else R.drawable.ic_w_circle)
@@ -315,21 +335,21 @@ class TodayWidget : AppWidgetProvider() {
         }
 
         /**
-         * A habit cell [ids] = (cell, tick, text, minus, plus): tick, or a count ring [ring] for a
-         * habit done several times a day. [steps]: show − once there is something to take back
+         * A habit cell [ids] = (cell, tick, text, minus, plus): a window, lit when done; [filling]
+         * is the window of a habit done several times a day. [steps]: show − once there is something to take back
          * and + until it's done (the layouts without them pass false).
          */
         private fun bindHabit(
-            v: RemoteViews, ids: IntArray, h: Store.HabitItem, ring: Bitmap?, steps: Boolean, i: Int, tap: Tap,
+            v: RemoteViews, ids: IntArray, h: Store.HabitItem, filling: Bitmap?, steps: Boolean, i: Int, tap: Tap,
         ) {
             val (cell, tick, text, minus, plus) = ids
             when {
-                ring != null -> v.setImageViewBitmap(tick, ring)
-                h.done -> v.setImageViewResource(tick, R.drawable.ic_w_done)
-                else -> v.setImageViewResource(tick, R.drawable.ic_w_habit_open)
+                filling != null -> v.setImageViewBitmap(tick, filling)
+                h.done -> v.setImageViewResource(tick, R.drawable.ic_w_window_lit)
+                else -> v.setImageViewResource(tick, R.drawable.ic_w_window)
             }
             v.setTextViewText(text, h.name)
-            v.setTextColor(text, if (h.done) OverlayStyle.PISTA else OverlayStyle.CHALK)
+            v.setTextColor(text, if (h.done) OverlayStyle.WINDOW_LIGHT else OverlayStyle.CHALK)
             v.setInt(cell, "setBackgroundResource", if (h.done) R.drawable.widget_chip_done_bg else R.drawable.widget_chip_bg)
             v.setContentDescription(
                 cell,
@@ -358,70 +378,119 @@ class TodayWidget : AppWidgetProvider() {
             return PendingIntent.getActivity(ctx, request, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        // ------------------------------------------------------------------ ring image
+        // ------------------------------------------------------------------ pictures
+
+        /** Painted scenes by size, moon colour and lit windows, so a new reel only repaints the moon. */
+        private val scenes = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 4
+        }
 
         /**
-         * Widgets can't draw custom views, so the ring is drawn into a bitmap: a track, an arc
-         * toward the limit (green, orange past 60%, red past 85%, like the floating counter), and
-         * the count with "reels" or "of <limit>" under it.
+         * The village behind the widget, [w] x [h] dp (0 = unknown). Large: only the strip behind the
+         * header, the layout's own night colour goes on below. The layouts stretch it to the exact size.
+         * The moon's light is painted at the moon's place in the layout.
          */
-        private fun ringBitmap(ctx: Context, d: Data): Bitmap {
-            val dp = ctx.resources.displayMetrics.density.coerceIn(1f, 3f)
-            val size = (96 * dp).roundToInt()
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        @Synchronized
+        private fun scene(ctx: Context, size: Size, w: Int, h: Int, d: Data): Bitmap {
+            // Android 12+ gets all three layouts at once: the ones not on screen use their usual size.
+            val known = w > 0 && h > 0
+            val dw = when (size) {
+                Size.SMALL -> if (known) w.coerceIn(100, 200) else 160
+                else -> if (known) w.coerceIn(200, 480) else 340
+            }
+            val dh = when (size) {
+                Size.LARGE -> LARGE_STRIP
+                Size.MEDIUM -> if (known) h.coerceIn(100, 260) else 150
+                Size.SMALL -> if (known) h.coerceIn(100, 260) else 160
+            }
+            val done = d.habits.count { it.done }
+            // Quarters are enough for the village; without habits half of it is awake.
+            val lit = if (d.habits.isEmpty()) 2 else (4f * done / d.habits.size).roundToInt()
+            val tone = NightArt.moonTone(d.reels, d.ringMax)
+            val key = "$size/$dw/$dh/$lit/${tone.body}"
+            scenes[key]?.let { return it }
+
+            // 2 px per dp is sharp enough behind the text and keeps the update small.
+            val scale = ctx.resources.displayMetrics.density.coerceIn(1f, 2f)
+            val bmp = Bitmap.createBitmap((dw * scale).roundToInt(), (dh * scale).roundToInt(), Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
-
-            val stroke = 8.5f * dp
-            val inset = stroke / 2 + dp
-            val oval = RectF(inset, inset, size - inset, size - inset)
-            val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = stroke
-                color = TRACK
+            c.scale(scale, scale)
+            val width = dw.toFloat()
+            val height = dh.toFloat()
+            // Rounded like the widget itself; the large strip only at the top.
+            val r = ctx.resources.getDimension(R.dimen.widget_radius) / ctx.resources.displayMetrics.density
+            val low = if (size == Size.LARGE) 0f else r
+            c.clipPath(
+                Path().apply {
+                    addRoundRect(RectF(0f, 0f, width, height), floatArrayOf(r, r, r, r, low, low, low, low), Path.Direction.CW)
+                },
+            )
+            val n = NightArt.TIDE
+            val ground = when (size) {
+                Size.LARGE -> height
+                Size.MEDIUM -> height - 24
+                Size.SMALL -> height - 28
             }
-            c.drawArc(oval, 0f, 360f, false, track)
-            val frac = (d.reels.toFloat() / d.ringMax).coerceIn(0f, 1f)
-            if (frac > 0f) {
-                val arc = Paint(track).apply {
-                    color = OverlayStyle.progressColor(d.reels, d.ringMax)
-                    strokeCap = Paint.Cap.ROUND
-                }
-                c.drawArc(oval, -90f, (360f * frac).coerceAtLeast(6f), false, arc)
+            NightArt.sky(c, width, ground, n, 4)
+            val moon = when (size) {
+                Size.LARGE -> floatArrayOf(37f, 35f, 25f)
+                Size.MEDIUM -> min(76f, height - 41).let { floatArrayOf(12 + it / 2, 10 + it / 2, it / 2) }
+                Size.SMALL -> min(width - 20, height - 65).let { floatArrayOf(width / 2, 10 + (height - 65) / 2, it / 2) }
             }
-
-            val text = d.reels.toString()
-            val num = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-                typeface = font(ctx, 760, 82)
-                color = OverlayStyle.CHALK
-                textAlign = Paint.Align.CENTER
-                textSize = dp * when (text.length) {
-                    in 0..2 -> 30f
-                    3 -> 25f
-                    else -> 19f
-                }
+            NightArt.glow(c, moon[0], moon[1], moon[2] * 2.4f, tone.body, 0.34f)
+            NightArt.hills(c, width, ground, if (size == Size.LARGE) 0.8f else 1f, n, 4)
+            when (size) {
+                Size.LARGE -> NightArt.houses(c, 76f, width - 8, ground, 0.66f, 4, lit / 4f)
+                Size.MEDIUM -> NightArt.houses(c, 5f, width - 6, ground, 0.85f, 9, lit / 4f)
+                Size.SMALL -> NightArt.houses(c, 5f, width - 5, ground, 0.85f, 14, lit / 4f)
             }
-            val cap = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = font(ctx, 520, 100)
-                color = OverlayStyle.TEXT_MUTED_APP
-                textAlign = Paint.Align.CENTER
-                textSize = 10.5f * dp
+            if (size != Size.LARGE) NightArt.ground(c, width, height, ground, n)
+            if (size == Size.MEDIUM) {
+                // Tasks and habits stand on the right: dim the village behind them.
+                c.drawPaint(
+                    Paint().apply {
+                        shader = LinearGradient(
+                            88f, 0f, 124f, 0f, NightArt.col(0x090E1E, 0f), NightArt.col(0x090E1E, 0.84f), Shader.TileMode.CLAMP,
+                        )
+                    },
+                )
             }
-            val caption = if (d.limitOn) "of ${d.ringMax}" else "reels"
-            // Centre the number and caption together as one block.
-            val numHeight = num.textSize * 0.72f // cap height of the digits
-            val capHeight = cap.textSize * 0.75f
-            val gap = 4f * dp
-            val top = size / 2f - (numHeight + gap + capHeight) / 2f
-            c.drawText(text, size / 2f, top + numHeight, num)
-            c.drawText(caption, size / 2f, top + numHeight + gap + capHeight, cap)
+            scenes[key] = bmp
             return bmp
         }
 
         /**
-         * A count so far (3 of 8): a green arc on a dark track, the count in the middle. [sizeDp]:
-         * 22 on the widget, bigger on the notification cards (NotifCards).
+         * Reels today as a moon that fills up toward the limit, the count on it. [caption]: "reels" or
+         * "of <limit>" under the count.
          */
-        fun habitRing(ctx: Context, count: Int, target: Int, sizeDp: Float = 22f): Bitmap {
+        private fun moonBitmap(ctx: Context, d: Data, caption: Boolean): Bitmap {
+            val dp = ctx.resources.displayMetrics.density.coerceIn(1f, 3f)
+            val size = (96 * dp).roundToInt()
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            NightArt.moon(
+                Canvas(bmp), size / 2f, size / 2f, size / 2f - dp,
+                d.reels.toFloat() / d.ringMax.coerceAtLeast(1), NightArt.moonTone(d.reels, d.ringMax),
+                text = d.reels.toString(),
+                caption = if (!caption) "" else if (d.limitOn) "of ${d.ringMax}" else "reels",
+                font = font(ctx, 780, 80), small = font(ctx, 640, 100),
+            )
+            return bmp
+        }
+
+        /** A habit done several times a day: its window filled with light up to [count] of [target]. */
+        private fun habitWindow(ctx: Context, count: Int, target: Int): Bitmap {
+            val dp = ctx.resources.displayMetrics.density.coerceIn(1f, 3f)
+            val size = (22 * dp).roundToInt()
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            NightArt.window(Canvas(bmp), size.toFloat(), count.toFloat() / target.coerceAtLeast(1), "$count", font(ctx, 780, 80))
+            return bmp
+        }
+
+        /**
+         * A count so far (3 of 8) for the notification cards (NotifCards): a green arc on a dark
+         * track, the count in the middle.
+         */
+        fun habitRing(ctx: Context, count: Int, target: Int, sizeDp: Float): Bitmap {
             val dp = ctx.resources.displayMetrics.density.coerceIn(1f, 3f) * sizeDp / 22f
             val size = (22 * dp).roundToInt()
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
