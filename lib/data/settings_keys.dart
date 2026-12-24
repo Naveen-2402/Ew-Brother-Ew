@@ -51,6 +51,10 @@ class SettingsKeys {
   static const todayView = 'today_view';
   static const tasksLook = 'tasks_look';
 
+  /// The Tonight page: what it is drawn as, and the city it looks from (empty: guessed).
+  static const tonightLook = 'tonight_look';
+  static const skyCity = 'sky_city';
+
   /// The habit picked on the Sunday review to focus on (its id), pinned on Today.
   static const focusHabit = 'focus_habit';
 

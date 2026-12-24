@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show LicenseEntryWithLineBreaks, LicenseRegistry;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:provider/provider.dart';
 
 import 'core/native_bridge.dart';
@@ -12,6 +14,12 @@ import 'ui/app_controller.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // The star list carries its licence at its top.
+  LicenseRegistry.addLicense(() async* {
+    final text = await rootBundle.loadString('assets/sky/stars.txt');
+    final top = text.split('\n').takeWhile((l) => l.startsWith('#')).map((l) => l.substring(1).trim());
+    yield LicenseEntryWithLineBreaks(const ['Star list (d3-celestial)'], top.join('\n'));
+  });
 
   final bridge = NativeBridge();
   final database = AppDatabase(bridge);

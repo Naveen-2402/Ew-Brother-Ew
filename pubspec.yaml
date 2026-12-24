@@ -22,6 +22,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/sky/stars.txt
   shaders:
     - shaders/village_sky.frag
     - shaders/library_room.frag

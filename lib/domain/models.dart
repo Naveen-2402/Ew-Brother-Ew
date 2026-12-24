@@ -103,6 +103,9 @@ enum PlantForm { flower, tree, pineapple }
 /// What the Tasks page is drawn as.
 enum TasksLook { boats, train, washing }
 
+/// What the Tonight page is drawn as: the sky over the village, or an old gold star chart.
+enum TonightLook { village, chart }
+
 class Habit {
   const Habit({
     required this.id,
@@ -411,6 +414,11 @@ class AppSettings {
   int get todayView => _i(SettingsKeys.todayView, 0).clamp(0, 2);
 
   TasksLook get tasksLook => TasksLook.values.asNameMap()[_s(SettingsKeys.tasksLook, '')] ?? TasksLook.boats;
+
+  TonightLook get tonightLook => TonightLook.values.asNameMap()[_s(SettingsKeys.tonightLook, '')] ?? TonightLook.village;
+
+  /// A name in cities.dart, or empty.
+  String get skyCity => _s(SettingsKeys.skyCity, '');
 
   bool get tipWhySeen => _b(SettingsKeys.tipWhySeen, false);
 

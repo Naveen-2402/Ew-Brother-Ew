@@ -278,6 +278,12 @@ class SettingsScreen extends StatelessWidget {
                 options: const {TasksLook.boats: 'Boats', TasksLook.train: 'Train', TasksLook.washing: 'Washing'},
                 onChanged: (v) => app.remember({SettingsKeys.tasksLook: v.name}), // Flutter only
               ),
+              ChoiceTile<TonightLook>(
+                title: 'Tonight page',
+                value: s.tonightLook,
+                options: const {TonightLook.village: 'Village', TonightLook.chart: 'Star map'},
+                onChanged: (v) => app.remember({SettingsKeys.tonightLook: v.name}), // Flutter only
+              ),
               SwitchListTile(
                 value: s.celebrations,
                 onChanged: (v) => app.remember({SettingsKeys.celebrationsOn: v ? '1' : '0'}), // Flutter only
@@ -328,6 +334,13 @@ class SettingsScreen extends StatelessWidget {
                 subtitle: const Text('If counting breaks after an Instagram or YouTube update'),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => _push(context, const DetectionScreen()),
+              ),
+              ListTile(
+                leading: const Icon(Icons.article_outlined),
+                title: const Text('Licences'),
+                subtitle: const Text('The star list and the free software inside'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => showLicensePage(context: context),
               ),
             ],
           ),

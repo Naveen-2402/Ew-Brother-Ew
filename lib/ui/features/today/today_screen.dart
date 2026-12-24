@@ -24,6 +24,7 @@ import '../settings/permissions_screen.dart';
 import '../settings/settings_screen.dart';
 import '../tasks/task_review_sheet.dart';
 import '../tasks/task_sheets.dart';
+import 'doors.dart';
 import 'lake_scene.dart';
 import 'sky_scene.dart';
 import 'today_alerts.dart';
@@ -47,6 +48,7 @@ class TodayScreen extends StatelessWidget {
         if (vm.freshStart != null) _FreshStart(line: vm.freshStart!, onClose: vm.closeFreshStart),
         FadeSlideIn(index: 1, child: _Figures(vm: vm)),
         if (vm.loaded) FadeSlideIn(index: 2, child: FocusCard(run: vm.focusRun, today: vm.focusDay)),
+        if (vm.loaded) FadeSlideIn(index: 2, child: TodayDoors(now: DateTime.now())),
         SectionTitle(
           'Top 3 today',
           trailing: TextButton(
