@@ -10,11 +10,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
@@ -28,7 +26,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.ewbrother.app.MainActivity
 import com.ewbrother.app.R
-import com.ewbrother.app.art.IceArt
+import com.ewbrother.app.art.GardenArt
 import com.ewbrother.app.art.NightArt
 import com.ewbrother.app.data.Keys
 import com.ewbrother.app.data.LogicalDay
@@ -36,19 +34,19 @@ import com.ewbrother.app.data.Store
 import com.ewbrother.app.notify.ActionReceiver
 import com.ewbrother.app.notify.Notifier
 import com.ewbrother.app.overlay.OverlayStyle
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
  * F7: home screen widget: the village at night. Reels today are a moon that fills up toward the limit
- * (cream, amber past 60%, red past 85%, the floating counter's steps). Each habit is a window that
- * lights up when it's done (habits done several times a day fill up with light, with − and +), and
- * the village lights up with them. The top tasks are rows. Habits and tasks stand on frozen ice
- * (art/IceArt.kt): the lake by the village on the large one, a sheet on the medium one. Tap a task or habit to tick it, tap again
- * to untick. The section titles open the Habits and Tasks tabs, + adds a task, the moon opens the app.
- * The pictures are painted here (art/NightArt.kt) as bitmaps; nothing on the widget moves.
+ * (cream, amber past 60%, red past 85%, the floating counter's steps). The village stands on a meadow
+ * that goes on down to the last row. Each habit is a plant in it, the same one as in the app's garden:
+ * a sprout until it's done, then in full bloom (habits done several times a day grow step by step,
+ * with − and +), and the village lights up with them. The top tasks are rows. Tap a task or habit to
+ * tick it, tap again to untick. The section titles open the Habits and Tasks tabs, + adds a task, the
+ * moon opens the app. The pictures are painted as bitmaps (art/NightArt.kt, art/GardenArt.kt);
+ * nothing on the widget moves.
  *
  * Three layouts by size: small (moon only), medium (moon, 2 tasks, 2 habits, +) and large
  * (up to 4 habits in 2 columns, then tasks in the rows left: 4 rows in all). Android 12+
@@ -93,8 +91,8 @@ class TodayWidget : AppWidgetProvider() {
         val tasks: List<Store.WidgetTask>,
         val tasksLeft: Int,
         val habits: List<Store.HabitItem>,
-        /** Window filling up per habit (same order) done several times a day and not done yet; null otherwise. */
-        val habitWindows: List<Bitmap?>,
+        /** The plant of each habit (same order), as far as it has grown today. */
+        val habitPlants: List<Bitmap>,
     )
 
     /** Sets a tap: fixed rows get their own broadcast, list rows a fill-in for the list's template. */
@@ -132,12 +130,12 @@ class TodayWidget : AppWidgetProvider() {
         // Broadcast requests: fixed rows 3000+ (tasks), 3100+ / 3200+ / 3300+ (habit, −, +).
         private const val REQ_LIST_TEMPLATE = 3400
 
-        // Text on the ice (the layouts have ice_ink and ice_head in colors.xml).
-        private val ICE_INK = Color.parseColor("#0B2438")
-        private val ICE_HEAD = Color.parseColor("#123C5A")
-        private val ICE_DIM = Color.parseColor("#2C4C64")
-        private val ICE_WARM = Color.parseColor("#5E3200")
-        private val ICE_DONE = Color.parseColor("#0E4422")
+        // Text on the meadow (the layouts have meadow_ink and meadow_head in colors.xml).
+        private val INK = Color.parseColor("#EEF6EA")
+        private val HEAD = Color.parseColor("#BFE3C4")
+        private val DIM = Color.parseColor("#9CBCB0")
+        private val WARM = Color.parseColor("#FFD98A")
+        private val DONE = Color.parseColor("#A6E38E")
 
         private val TRACK = Color.parseColor("#33283F") // surface_high
 
@@ -148,8 +146,8 @@ class TodayWidget : AppWidgetProvider() {
         /** Height of the picture behind the large widget's header (w_scene in widget_today*.xml). */
         private const val LARGE_STRIP = 70
 
-        /** Room above the ice for the snow on its shore: w_ice starts this much higher than the strip ends. */
-        private const val SNOW = 6
+        /** The meadow of the large widget starts this much higher than the strip ends (w_meadow's top margin). */
+        private const val SLOPE = 10
 
         @Volatile
         private var lastPush = 0L
@@ -195,7 +193,7 @@ class TodayWidget : AppWidgetProvider() {
                 tasks = store.widgetTasks(LIST_MAX, today, dayStart),
                 tasksLeft = store.tasksLeft(today),
                 habits = habits,
-                habitWindows = habits.take(LIST_MAX).map { if (it.multi && !it.done) habitWindow(ctx, it.count, it.target) else null },
+                habitPlants = habits.take(LIST_MAX).map { habitPlant(ctx, it) },
             )
         }
 
@@ -229,7 +227,7 @@ class TodayWidget : AppWidgetProvider() {
             val scroll = size == Size.LARGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val v = RemoteViews(ctx.packageName, if (scroll) R.layout.widget_today_scroll else size.layout)
             v.setImageViewBitmap(R.id.w_scene, scene(ctx, size, w, h, d))
-            if (size == Size.LARGE) v.setImageViewBitmap(R.id.w_ice, iceBitmap(ctx, w, h))
+            if (size == Size.LARGE) v.setImageViewBitmap(R.id.w_meadow, meadowBitmap(ctx, w, h))
             v.setImageViewBitmap(R.id.w_ring, moonBitmap(ctx, d, caption = size != Size.LARGE))
             v.setContentDescription(R.id.w_ring, "${d.reels} reels today. Opens the app.")
             v.setOnClickPendingIntent(R.id.w_header, Notifier.openApp(ctx))
@@ -248,10 +246,10 @@ class TodayWidget : AppWidgetProvider() {
                 v.setViewVisibility(R.id.w_habits_head, habitsHead)
                 v.setViewVisibility(R.id.w_habits, habitsHead)
                 v.setTextViewText(R.id.w_habits_head, "Habits · ${d.habits.count { it.done }} of ${d.habits.size} done  ›")
-                v.setTextColor(R.id.w_habits_head, ICE_WARM)
+                v.setTextColor(R.id.w_habits_head, WARM)
                 v.setOnClickPendingIntent(R.id.w_habits_head, openIntent(ctx, MainActivity.ACTION_OPEN_HABITS, REQ_OPEN_HABITS))
                 v.setTextViewText(R.id.w_tasks_head, if (d.tasksLeft == 0) "Tasks · all done  ›" else "Tasks · ${d.tasksLeft} left  ›")
-                v.setTextColor(R.id.w_tasks_head, if (d.tasksLeft == 0) ICE_DONE else ICE_HEAD)
+                v.setTextColor(R.id.w_tasks_head, if (d.tasksLeft == 0) DONE else HEAD)
                 v.setOnClickPendingIntent(R.id.w_tasks_head, openIntent(ctx, MainActivity.ACTION_OPEN_TASKS, REQ_OPEN_TASKS))
             }
             v.setViewVisibility(R.id.w_empty, if (d.tasks.isEmpty()) View.VISIBLE else View.GONE)
@@ -279,7 +277,7 @@ class TodayWidget : AppWidgetProvider() {
                 val h = d.habits.getOrNull(i)
                 v.setViewVisibility(ids[0], if (h == null) View.GONE else View.VISIBLE)
                 // Medium has no − and +: tap the cell to tick or add one.
-                if (h != null) bindHabit(v, ids, h, d.habitWindows.getOrNull(i), size == Size.LARGE, i, tap)
+                if (h != null) bindHabit(v, ids, h, d.habitPlants[i], size == Size.LARGE, i, tap)
             }
             return v
         }
@@ -312,7 +310,7 @@ class TodayWidget : AppWidgetProvider() {
             val habitItems = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true)
             habits.forEachIndexed { i, h ->
                 val row = RemoteViews(ctx.packageName, R.layout.widget_item_habit)
-                bindHabit(row, HABIT_ITEM_IDS, h, d.habitWindows.getOrNull(i), true, i, tap)
+                bindHabit(row, HABIT_ITEM_IDS, h, d.habitPlants[i], true, i, tap)
                 habitItems.addItem(h.id, row)
             }
             v.setRemoteAdapter(R.id.w_habits, habitItems.build())
@@ -339,33 +337,28 @@ class TodayWidget : AppWidgetProvider() {
                 struck.setSpan(StrikethroughSpan(), 0, struck.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 v.setImageViewResource(icon, R.drawable.ic_w_done)
                 v.setTextViewText(text, struck)
-                v.setTextColor(text, ICE_DIM)
+                v.setTextColor(text, DIM)
                 v.setContentDescription(row, "Done today: ${t.title}. Tap to untick.")
             } else {
-                v.setImageViewResource(icon, if (t.starred) R.drawable.ic_w_star else R.drawable.ic_w_circle_ice)
+                v.setImageViewResource(icon, if (t.starred) R.drawable.ic_w_star else R.drawable.ic_w_open)
                 v.setTextViewText(text, t.title)
-                v.setTextColor(text, ICE_INK)
+                v.setTextColor(text, INK)
                 v.setContentDescription(row, "Tick task: ${t.title}")
             }
             tap.set(v, row, action, t.id, request)
         }
 
         /**
-         * A habit cell [ids] = (cell, tick, text, minus, plus): a window, lit when done; [filling]
-         * is the window of a habit done several times a day. [steps]: show − once there is something to take back
-         * and + until it's done (the layouts without them pass false).
+         * A habit cell [ids] = (cell, tick, text, minus, plus) with its [plant]. [steps]: show − once
+         * there is something to take back and + until it's done (the layouts without them pass false).
          */
         private fun bindHabit(
-            v: RemoteViews, ids: IntArray, h: Store.HabitItem, filling: Bitmap?, steps: Boolean, i: Int, tap: Tap,
+            v: RemoteViews, ids: IntArray, h: Store.HabitItem, plant: Bitmap, steps: Boolean, i: Int, tap: Tap,
         ) {
             val (cell, tick, text, minus, plus) = ids
-            when {
-                filling != null -> v.setImageViewBitmap(tick, filling)
-                h.done -> v.setImageViewResource(tick, R.drawable.ic_w_window_lit)
-                else -> v.setImageViewResource(tick, R.drawable.ic_w_window)
-            }
+            v.setImageViewBitmap(tick, plant)
             v.setTextViewText(text, h.name)
-            v.setTextColor(text, if (h.done) ICE_WARM else ICE_INK)
+            v.setTextColor(text, if (h.done) WARM else INK)
             v.setInt(cell, "setBackgroundResource", if (h.done) R.drawable.widget_chip_done_bg else R.drawable.widget_chip_bg)
             v.setContentDescription(
                 cell,
@@ -403,7 +396,7 @@ class TodayWidget : AppWidgetProvider() {
 
         /**
          * The village behind the widget, [w] x [h] dp (0 = unknown). Large: only the strip behind the
-         * header, the ice ([iceBitmap]) goes on below. The layouts stretch it to the exact size.
+         * header, the meadow ([meadowBitmap]) goes on below. The layouts stretch it to the exact size.
          * The moon's light is painted at the moon's place in the layout.
          */
         @Synchronized
@@ -443,9 +436,9 @@ class TodayWidget : AppWidgetProvider() {
             )
             val n = NightArt.TIDE
             val ground = when (size) {
-                Size.LARGE -> height
-                Size.MEDIUM -> height - 24
-                Size.SMALL -> height - 28
+                Size.LARGE -> height - 3
+                Size.MEDIUM -> height - 46
+                Size.SMALL -> height - 30
             }
             NightArt.sky(c, width, ground, n, 4)
             val moon = when (size) {
@@ -457,74 +450,42 @@ class TodayWidget : AppWidgetProvider() {
             NightArt.hills(c, width, ground, if (size == Size.LARGE) 0.8f else 1f, n, 4)
             when (size) {
                 Size.LARGE -> NightArt.houses(c, 76f, width - 8, ground, 0.66f, 4, lit / 4f)
-                Size.MEDIUM -> NightArt.houses(c, 5f, width - 6, ground, 0.85f, 9, lit / 4f)
+                Size.MEDIUM -> NightArt.houses(c, 5f, width - 6, ground, 0.8f, 9, lit / 4f)
                 Size.SMALL -> NightArt.houses(c, 5f, width - 5, ground, 0.85f, 14, lit / 4f)
             }
-            if (size != Size.LARGE) NightArt.ground(c, width, height, ground, n)
-            if (size == Size.MEDIUM) {
-                // Tasks and habits stand on a sheet of ice, the village blurred behind it.
-                val left = 94f
-                val sheet = RectF(left, 6f, width - 6, height - 6)
-                val hazy = Bitmap.createScaledBitmap(bmp, max(1, bmp.width / 18), max(1, bmp.height / 18), true)
-                c.save()
-                c.clipPath(Path().apply { addRoundRect(sheet, 18f, 18f, Path.Direction.CW) })
-                c.drawBitmap(hazy, null, RectF(0f, 0f, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
-                c.translate(left, 6f)
-                IceArt.sheet(c, sheet.width(), sheet.height(), 17, frostTop = true)
-                c.restore()
-                hazy.recycle()
-                val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 1.2f
-                    shader = LinearGradient(
-                        0f, sheet.top, 0f, sheet.bottom,
-                        NightArt.col(0xFFFFFF, 0.95f), NightArt.col(0xFFFFFF, 0.35f), Shader.TileMode.CLAMP,
-                    )
-                }
-                sheet.inset(0.6f, 0.6f)
-                c.drawRoundRect(sheet, 17.4f, 17.4f, rim)
+            if (size == Size.LARGE) {
+                // The meadow's own picture lies over this edge.
+                c.drawRect(0f, ground, width, height, NightArt.fill(NightArt.col(0x1F4450)))
+            } else {
+                GardenArt.meadow(c, width, height, ground, 9)
             }
             scenes[key] = bmp
             return bmp
         }
 
-        /** The frozen lake below the strip of the large widget ([w] x [h] dp, 0 = unknown), snow on its shore. */
+        /** The meadow below the strip of the large widget ([w] x [h] dp, 0 = unknown), up to the village. */
         @Synchronized
-        private fun iceBitmap(ctx: Context, w: Int, h: Int): Bitmap {
+        private fun meadowBitmap(ctx: Context, w: Int, h: Int): Bitmap {
             val known = w > 0 && h > 0
             val dw = if (known) w.coerceIn(200, 480) else 340
-            val dh = if (known) (h - LARGE_STRIP).coerceIn(190, 620) else 230
-            val key = "ice/$dw/$dh"
+            val dh = SLOPE + if (known) (h - LARGE_STRIP).coerceIn(190, 620) else 230
+            val key = "meadow/$dw/$dh"
             scenes[key]?.let { return it }
 
             val width = dw.toFloat()
             val height = dh.toFloat()
             // Big widgets get fewer pixels per dp, to keep the update small.
             val scale = min(ctx.resources.displayMetrics.density.coerceIn(1f, 2f), sqrt(450_000f / (width * height)))
-            val bmp = Bitmap.createBitmap(
-                (dw * scale).roundToInt(), ((dh + SNOW) * scale).roundToInt(), Bitmap.Config.ARGB_8888,
-            )
+            val bmp = Bitmap.createBitmap((dw * scale).roundToInt(), (dh * scale).roundToInt(), Bitmap.Config.ARGB_8888)
             val c = Canvas(bmp)
             c.scale(scale, scale)
-            c.translate(0f, SNOW.toFloat())
             val r = ctx.resources.getDimension(R.dimen.widget_radius) / ctx.resources.displayMetrics.density
             c.clipPath(
                 Path().apply {
-                    addRoundRect(
-                        RectF(0f, -SNOW.toFloat(), width, height), floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r), Path.Direction.CW,
-                    )
+                    addRoundRect(RectF(0f, 0f, width, height), floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r), Path.Direction.CW)
                 },
             )
-            c.drawRect(
-                0f, 0f, width, height,
-                Paint().apply {
-                    shader = LinearGradient(
-                        0f, 0f, 0f, height, NightArt.col(0x2E5C86), NightArt.col(0x123450), Shader.TileMode.CLAMP,
-                    )
-                },
-            )
-            IceArt.sheet(c, width, height, 7, frostTop = false)
-            IceArt.snow(c, width, 0f)
+            GardenArt.meadow(c, width, height, 6f, 0)
             scenes[key] = bmp
             return bmp
         }
@@ -547,12 +508,38 @@ class TodayWidget : AppWidgetProvider() {
             return bmp
         }
 
-        /** A habit done several times a day: its window filled with light up to [count] of [target]. */
-        private fun habitWindow(ctx: Context, count: Int, target: Int): Bitmap {
+        /** Painted plants by kind and growth: most stay the same from one update to the next. */
+        private val plants = object : LinkedHashMap<String, Bitmap>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 40
+        }
+
+        /** The plant of habit [h] in 26 x 28 dp. Done several times a day: the count so far stands next to it. */
+        @Synchronized
+        private fun habitPlant(ctx: Context, h: Store.HabitItem): Bitmap {
+            val kind = (h.id % 6).toInt() // as in the app's garden
+            val count = if (h.multi && !h.done && h.count > 0) h.count else 0
+            val share = if (h.done) 1f else (count.toFloat() / h.target.coerceAtLeast(1)).coerceAtMost(0.95f)
+            val key = "$kind/$count/$share"
+            plants[key]?.let { return it }
+
             val dp = ctx.resources.displayMetrics.density.coerceIn(1f, 3f)
-            val size = (22 * dp).roundToInt()
-            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            NightArt.window(Canvas(bmp), size.toFloat(), count.toFloat() / target.coerceAtLeast(1), "$count", font(ctx, 780, 80))
+            val bmp = Bitmap.createBitmap((26 * dp).roundToInt(), (28 * dp).roundToInt(), Bitmap.Config.ARGB_8888)
+            val c = Canvas(bmp)
+            c.scale(dp, dp)
+            GardenArt.plant(c, 26f, 28f, kind, share)
+            if (count > 0) {
+                val badge = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = WARM }
+                val number = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    typeface = font(ctx, 800, 80)
+                    color = Color.parseColor("#2A1508")
+                    textAlign = Paint.Align.CENTER
+                    textSize = if (count < 10) 10.5f else 9f
+                }
+                val wide = if (count < 10) 6.2f else 7.4f
+                c.drawRoundRect(RectF(25.6f - 2 * wide, 15.4f, 25.6f, 27.8f), 6.2f, 6.2f, badge)
+                c.drawText("$count", 25.6f - wide, 21.6f + number.textSize * 0.36f, number)
+            }
+            plants[key] = bmp
             return bmp
         }
 

@@ -21,6 +21,23 @@ double _smooth(double from, double to, double x) {
 /// How stormy the sky is (0 to 1) with [reels] watched: clear up to half the limit, a full storm at it.
 double stormFor(int reels, int limit) => _smooth(0.5, 1, reels / math.max(1, limit));
 
+/// Where the sun and the moon may go: they rise at [from] (share of the width), cross [span] of it
+/// and stay below [top] px. Kept to the right at first, clear of Today's big number.
+@immutable
+class SkyPath {
+  const SkyPath({this.from = 0.55, this.span = 0.38, this.top = 0});
+
+  final double from;
+  final double span;
+  final double top;
+
+  @override
+  bool operator ==(Object other) => other is SkyPath && other.from == from && other.span == span && other.top == top;
+
+  @override
+  int get hashCode => Object.hash(from, span, top);
+}
+
 /// The light of one moment.
 @immutable
 class SkyLight {
@@ -51,12 +68,15 @@ class SkyLight {
   /// How many of the windows are lit (0 to 1).
   double get lamps => math.max(1 - day * 1.3, storm * 0.9);
 
-  /// Kept to the right, clear of the big number. Below [land] (y of the horizon) when it isn't up.
-  Offset sun(double width, double land) => _arc((hour - 5.9) / 12.6, width, land);
-  Offset moon(double width, double land) => _arc(((hour + 24 - 18.6) % 24) / 11.6, width, land);
+  /// Below [land] (y of the horizon) when it isn't up.
+  Offset sun(double width, double land, [SkyPath path = const SkyPath()]) => _arc((hour - 5.9) / 12.6, width, land, path);
+  Offset moon(double width, double land, [SkyPath path = const SkyPath()]) =>
+      _arc(((hour + 24 - 18.6) % 24) / 11.6, width, land, path);
 
-  static Offset _arc(double t, double width, double land) =>
-      Offset(width * (0.55 + 0.38 * t), land - math.sin(math.pi * t.clamp(-0.4, 1.4)) * land * 0.70 + 6);
+  static Offset _arc(double t, double width, double land, SkyPath path) {
+    final high = math.min(land * 0.70, land - path.top - 16);
+    return Offset(width * (path.from + path.span * t), land - math.sin(math.pi * t.clamp(-0.4, 1.4)) * high + 6);
+  }
 
   /// A colour of the land: at night, at dusk and by day, greyer in a storm.
   Color tint(Color night, Color dusk, Color noon) {
@@ -73,15 +93,17 @@ class SkyLight {
 
 /// The sky with something in front of it. Moves for a while after every [wake] and rests then.
 class SkyScene extends StatefulWidget {
-  const SkyScene({super.key, this.storm = 0, required this.land, this.step, required this.front});
+  const SkyScene({super.key, this.hour, this.storm = 0, required this.land, this.path = const SkyPath(), required this.front});
+
+  /// Always this hour (0 to 24) instead of the clock's.
+  final double? hour;
 
   final double storm;
 
   /// Height of the land below the horizon, px.
   final double land;
 
-  /// Moves what stands in front by some seconds. Returns whether it is still moving.
-  final bool Function(double dt)? step;
+  final SkyPath path;
 
   /// The pictures in front: [light] changes when they need other colours, [frame] when they
   /// should move, [time] is the seconds so far.
@@ -92,10 +114,15 @@ class SkyScene extends StatefulWidget {
 }
 
 class _SkySceneState extends State<SkyScene> with GameLoop<SkyScene>, AutomaticKeepAliveClientMixin<SkyScene> {
-  final _light = ValueNotifier<SkyLight>(SkyLight.now());
+  late final _light = ValueNotifier<SkyLight>(_now());
   double _storm = 0;
   bool _asked = false;
   ui.FragmentShader? _sky;
+
+  SkyLight _now() {
+    final hour = widget.hour;
+    return hour == null ? SkyLight.now(storm: _storm) : SkyLight(hour, storm: _storm);
+  }
 
   /// Scrolled away and back it goes on where it was.
   @override
@@ -133,9 +160,8 @@ class _SkySceneState extends State<SkyScene> with GameLoop<SkyScene>, AutomaticK
     final away = widget.storm - _storm;
     final gathering = away.abs() > 0.002;
     _storm = gathering ? _storm + away * math.min(1.0, dt * 1.6) : widget.storm;
-    _light.value = SkyLight.now(storm: _storm);
-    final moving = widget.step?.call(dt) ?? false;
-    return gathering || moving;
+    _light.value = _now();
+    return gathering;
   }
 
   @override
@@ -157,6 +183,7 @@ class _SkySceneState extends State<SkyScene> with GameLoop<SkyScene>, AutomaticK
               painter: SkyPainter(
                 light: _light,
                 land: widget.land,
+                path: widget.path,
                 shader: _sky,
                 time: () => time,
                 repaint: Listenable.merge([frame, _light]),
@@ -171,11 +198,19 @@ class _SkySceneState extends State<SkyScene> with GameLoop<SkyScene>, AutomaticK
 }
 
 class SkyPainter extends CustomPainter {
-  SkyPainter({required this.light, required this.land, required this.shader, required this.time, required Listenable repaint})
-      : super(repaint: repaint);
+  SkyPainter({
+    required this.light,
+    required this.land,
+    required this.path,
+    required this.shader,
+    required this.time,
+    required Listenable repaint,
+  }) : super(repaint: repaint);
 
   final ValueListenable<SkyLight> light;
   final double land;
+
+  final SkyPath path;
   final ui.FragmentShader? shader;
   final double Function() time;
 
@@ -186,8 +221,8 @@ class SkyPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final l = light.value;
     final hz = size.height - land;
-    final sun = l.sun(size.width, hz);
-    final moon = l.moon(size.width, hz);
+    final sun = l.sun(size.width, hz, path);
+    final moon = l.moon(size.width, hz, path);
     final s = shader;
     if (s == null) {
       final top = l.tint(const Color(0xFF080A1C), const Color(0xFF2C2158), const Color(0xFF0E3773));
@@ -223,7 +258,7 @@ class SkyPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(SkyPainter old) => old.shader != shader || old.land != land;
+  bool shouldRepaint(SkyPainter old) => old.shader != shader || old.land != land || old.path != path;
 }
 
 /// A range of hills from edge to edge, [tall] px high, standing on [y].
@@ -240,30 +275,31 @@ Path hills(Size size, double y, double tall, double wide, double seed) {
 
 double hillShape(double t, double seed) => 0.5 + 0.32 * math.sin(t + seed) + 0.18 * math.sin(t * 2.7 + seed * 2.1);
 
-/// Blades of grass from [top] down to [bottom], paler at the back.
-void paintGrass(Canvas canvas, SkyLight l, double width, double top, double bottom, int count) {
+/// Blades of grass from [top] down to [bottom], paler towards the end. [even]: the same all over,
+/// for pieces of lawn that follow each other ([seed] keeps them from looking alike).
+void paintGrass(Canvas canvas, SkyLight l, double width, double top, double bottom, int count, {int seed = 0, bool even = false}) {
   final light = l.tint(const Color(0xFF3A6272), const Color(0xFF9A9A62), const Color(0xFF8FCB70));
   final dark = l.tint(const Color(0xFF2A4C58), const Color(0xFF5E6E44), const Color(0xFF3E7C3C));
   final blade = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1;
   for (var i = 0; i < count; i++) {
-    final t = _far(i, 1);
-    final x = _far(i, 2) * width;
+    final t = scatter(i, 1 + seed);
+    final x = scatter(i, 2 + seed) * width;
     final y = top + t * (bottom - top);
-    final h = 5 + 6 * t;
-    blade.color = (i % 3 == 0 ? dark : light).withValues(alpha: 0.5 * (1 - t * 0.6));
+    final h = 5 + 6 * (even ? scatter(i, 7 + seed) : t);
+    blade.color = (i % 3 == 0 ? dark : light).withValues(alpha: 0.5 * (1 - (even ? 0.3 : t * 0.6)));
     canvas.drawPath(
       Path()
         ..moveTo(x, y)
-        ..quadraticBezierTo(x + 1, y - h * 0.6, x + 4 - 8 * _far(i, 3), y - h),
+        ..quadraticBezierTo(x + 1, y - h * 0.6, x + 4 - 8 * scatter(i, 3 + seed), y - h),
       blade,
     );
   }
 }
 
-/// Like [pick] but without repeating over hundreds of blades.
-double _far(int k, int n) {
+/// Like [pick] but without repeating over hundreds of blades, and never in lines.
+double scatter(int k, int n) {
   final v = math.sin(k * 12.9898 + n * 78.233) * 43758.5453;
   return v - v.floorToDouble();
 }
@@ -309,10 +345,10 @@ class VillageHillPainter extends CustomPainter {
     );
     final fir = Paint()..color = l.tint(const Color(0xFF101936), const Color(0xFF3A2646), const Color(0xFF2F5F56));
     for (var i = 0; i < w / 11.5; i++) {
-      if (_far(i, 4) < 0.35) continue;
-      final x = (i + _far(i, 5)) * 11.5;
+      if (scatter(i, 4) < 0.35) continue;
+      final x = (i + scatter(i, 5)) * 11.5;
       final base = hz + 11 - 26 * hillShape(x / 60, 3.4);
-      final h = 9 + 10 * _far(i, 6);
+      final h = 9 + 10 * scatter(i, 6);
       for (var k = 0; k < 3; k++) {
         final y = base - h * k * 0.27;
         final half = h * (0.34 - 0.08 * k);
@@ -356,11 +392,11 @@ class VillageHillPainter extends CustomPainter {
     final windows = <Offset>[];
     var x = w * 0.40;
     for (var i = 0; x < w - 24; i++) {
-      final kind = (_far(i, 10) * 4).floor(); // 1 tower, 2 flat top, 3 round roof
-      final wide = (17 + 11 * _far(i, 11)) * (kind == 1 ? 0.62 : 1.0);
-      final tall = (15 + 12 * _far(i, 12)) * (kind == 1 ? 1.5 : 1.0);
-      final wall = paint(_walls[(_far(i, 13) * 4).floor()]);
-      final roof = paint(_roofs[(_far(i, 14) * 4).floor()]);
+      final kind = (scatter(i, 10) * 4).floor(); // 1 tower, 2 flat top, 3 round roof
+      final wide = (17 + 11 * scatter(i, 11)) * (kind == 1 ? 0.62 : 1.0);
+      final tall = (15 + 12 * scatter(i, 12)) * (kind == 1 ? 1.5 : 1.0);
+      final wall = paint(_walls[(scatter(i, 13) * 4).floor()]);
+      final roof = paint(_roofs[(scatter(i, 14) * 4).floor()]);
       final y = hz + 9 - 3 * math.sin(x / 40);
       final top = y - tall;
       canvas.drawRect(
@@ -394,13 +430,13 @@ class VillageHillPainter extends CustomPainter {
           windows.add(Offset(x + wide * (k + 0.5) / across, top + 6 + 8.0 * r));
         }
       }
-      x += wide + (kind == 1 ? 4.0 : 2.5 + 5 * _far(i, 15));
+      x += wide + (kind == 1 ? 4.0 : 2.5 + 5 * scatter(i, 15));
     }
     final dark = Paint()..color = l.tint(const Color(0xFF141A30), const Color(0xFF3A2A4A), const Color(0xFF3E5A78));
     final warm = Paint()..color = const Color(0xFFFFD680);
     final frame = Paint()..color = const Color(0xB31E1628);
     for (final (i, at) in windows.indexed) {
-      final on = l.lamps > 0.05 + _far(i, 16) * 0.75;
+      final on = l.lamps > 0.05 + scatter(i, 16) * 0.75;
       if (on) paintGlow(canvas, at, 8.5, const Color(0xFFFFA040), 0.4);
       canvas.drawRect(Rect.fromCenter(center: at, width: 3.6, height: 4.4), on ? warm : dark);
       canvas.drawRect(Rect.fromCenter(center: at, width: 0.6, height: 4.4), frame);
@@ -414,9 +450,12 @@ class VillageHillPainter extends CustomPainter {
 /// A page whose first item is a scene that reaches up behind the status bar. Once the scene has
 /// scrolled away, a strip of the page's colour keeps the status bar readable.
 class ScenePage extends StatefulWidget {
-  const ScenePage({super.key, required this.scene, required this.children, this.onRefresh});
+  const ScenePage({super.key, required this.scene, this.ground, required this.children, this.onRefresh});
 
   final Widget scene;
+
+  /// Behind the children, where they end before the page does.
+  final Widget? ground;
   final List<Widget> children;
   final Future<void> Function()? onRefresh;
 
@@ -462,8 +501,13 @@ class _ScenePageState extends State<ScenePage> {
     );
     return Stack(
       children: [
+        if (widget.ground != null) Positioned.fill(child: widget.ground!),
         Positioned.fill(
-          child: refresh == null ? list : RefreshIndicator(edgeOffset: top, onRefresh: refresh, child: list),
+          // Its own material: taps show above the ground, words without a colour take the page's.
+          child: Material(
+            type: MaterialType.transparency,
+            child: refresh == null ? list : RefreshIndicator(edgeOffset: top, onRefresh: refresh, child: list),
+          ),
         ),
         Positioned(
           left: 0,

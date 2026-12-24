@@ -74,21 +74,21 @@ object NightArt {
         return part(16) or part(8) or part(0)
     }
 
-    private fun fill(color: Int = col(0)) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { this.color = color }
+    internal fun fill(color: Int = col(0)) = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply { this.color = color }
 
-    private fun line(color: Int, width: Float) = fill(color).apply {
+    internal fun line(color: Int, width: Float) = fill(color).apply {
         style = Paint.Style.STROKE
         strokeWidth = width
     }
 
-    private fun linear(x0: Float, y0: Float, x1: Float, y1: Float, vararg stops: Pair<Float, Int>) = fill().apply {
+    internal fun linear(x0: Float, y0: Float, x1: Float, y1: Float, vararg stops: Pair<Float, Int>) = fill().apply {
         shader = LinearGradient(
             x0, y0, x1, y1,
             IntArray(stops.size) { stops[it].second }, FloatArray(stops.size) { stops[it].first }, Shader.TileMode.CLAMP,
         )
     }
 
-    private fun radial(x: Float, y: Float, r: Float, vararg stops: Pair<Float, Int>) = fill().apply {
+    internal fun radial(x: Float, y: Float, r: Float, vararg stops: Pair<Float, Int>) = fill().apply {
         shader = RadialGradient(
             x, y, r,
             IntArray(stops.size) { stops[it].second }, FloatArray(stops.size) { stops[it].first }, Shader.TileMode.CLAMP,
@@ -357,31 +357,6 @@ object NightArt {
             write(INK)
             c.restore()
         }
-    }
-
-    // ------------------------------------------------------------------ a window (habits on the widget)
-
-    /** A small window in a [size] box, lit from the sill up to [share], with [text] on the glass. */
-    fun window(c: Canvas, size: Float, share: Float, text: String, font: Typeface?) {
-        c.save()
-        c.scale(size / 22, size / 22)
-        val wood = fill(col(0x6E5A58))
-        c.drawPath(arch(2.5f, 1.5f, 19.5f, 20.5f, 8f), wood)
-        val glass = arch(4.5f, 3.5f, 17.5f, 18.5f, 6f)
-        c.save()
-        c.clipPath(glass)
-        c.drawRect(4f, 3f, 18f, 19f, fill(col(0x1A2444)))
-        val h = 16 * share.coerceIn(0f, 1f)
-        if (h > 0) c.drawRect(4f, 19 - h, 18f, 19f, linear(0f, 19 - h, 0f, 19f, 0f to col(0xD88A2C), 1f to col(0xB8641C)))
-        c.restore()
-        val number = fill(col(0xFFF8E8)).apply {
-            textAlign = Paint.Align.CENTER
-            typeface = font
-            textSize = if (text.length < 2) 11.5f else 9.5f
-        }
-        c.drawText(text, 11f, 11.6f + number.textSize * 0.36f, number)
-        c.drawRect(1f, 19.5f, 21f, 21.5f, fill(col(0x8E7466)))
-        c.restore()
     }
 
     /** A box with a round top. */

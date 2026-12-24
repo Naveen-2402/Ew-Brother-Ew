@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A habit's plant (widget picker, and until TodayWidget.kt has painted the real one): a sprout. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="26dp" android:height="28dp" android:viewportWidth="26" android:viewportHeight="28">
+    <path android:fillColor="#5A3C2C"
+        android:pathData="M3,25Q13,17 23,25Q13,28 3,25z" />
+    <path android:strokeColor="#4E9A48" android:strokeWidth="1.4" android:fillColor="#00000000"
+        android:strokeLineCap="round"
+        android:pathData="M13,22V14" />
+    <path android:fillColor="#6DB860"
+        android:pathData="M13,14Q8,14 6,8Q12,7 13,14zM13,14Q18,13 20,8Q14,7 13,14z" />
+</vector>

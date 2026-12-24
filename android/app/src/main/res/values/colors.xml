@@ -13,9 +13,9 @@
     <color name="night_ground">#0E1830</color>
     <color name="night_deep">#080E1E</color>
     <color name="night_text">#C4D2E6</color>
-    <!-- Its frozen lake (art/IceArt.kt): text, panes and their bright edge -->
-    <color name="ice_ink">#0B2438</color>
-    <color name="ice_head">#123C5A</color>
-    <color name="ice_edge">#D9FFFFFF</color>
-    <color name="ice_pressed">#CCFFFFFF</color>
+    <!-- Its meadow (art/GardenArt.kt): text, the shade under a row, a pressed row -->
+    <color name="meadow_ink">#EEF6EA</color>
+    <color name="meadow_head">#BFE3C4</color>
+    <color name="meadow_row">#7A051416</color>
+    <color name="meadow_pressed">#59BFE3C4</color>
 </resources>

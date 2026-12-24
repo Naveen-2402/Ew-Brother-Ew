@@ -25,7 +25,7 @@
         <item name="android:layout_width">16dp</item>
         <item name="android:layout_height">16dp</item>
         <item name="android:layout_marginEnd">9dp</item>
-        <item name="android:src">@drawable/ic_w_circle_ice</item>
+        <item name="android:src">@drawable/ic_w_open</item>
     </style>
 
     <style name="WidgetTaskText">
@@ -34,7 +34,7 @@
         <item name="android:layout_weight">1</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
-        <item name="android:textColor">@color/ice_ink</item>
+        <item name="android:textColor">@color/meadow_ink</item>
         <item name="android:textSize">13sp</item>
     </style>
 
@@ -47,12 +47,12 @@
         <item name="android:paddingStart">2dp</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
-        <item name="android:textColor">@color/ice_head</item>
+        <item name="android:textColor">@color/meadow_head</item>
         <item name="android:textSize">12sp</item>
         <item name="android:textStyle">bold</item>
     </style>
 
-    <!-- Habit cell: its window (lit when done), name, then (large only) "−" and "+". -->
+    <!-- Habit cell: its plant (in bloom when done), name, then (large only) "−" and "+". -->
     <style name="WidgetHabitChip">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_weight">1</item>
@@ -67,10 +67,10 @@
     </style>
 
     <style name="WidgetHabitTick">
-        <item name="android:layout_width">22dp</item>
-        <item name="android:layout_height">22dp</item>
-        <item name="android:layout_marginEnd">8dp</item>
-        <item name="android:src">@drawable/ic_w_window</item>
+        <item name="android:layout_width">26dp</item>
+        <item name="android:layout_height">28dp</item>
+        <item name="android:layout_marginEnd">5dp</item>
+        <item name="android:src">@drawable/ic_w_plant</item>
     </style>
 
     <style name="WidgetHabitText">
@@ -79,7 +79,7 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
-        <item name="android:textColor">@color/ice_ink</item>
+        <item name="android:textColor">@color/meadow_ink</item>
         <item name="android:textSize">12.5sp</item>
     </style>
 

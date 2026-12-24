@@ -1,7 +1,8 @@
 import 'dart:math' as math;
 
-import 'package:fl_chart/fl_chart.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/format.dart';
@@ -10,91 +11,174 @@ import '../../../data/repositories.dart';
 import '../../../domain/models.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
+import '../focus/scene_tools.dart';
+import '../today/sky_scene.dart';
 import 'day_sheet.dart';
+import 'mountain_scene.dart';
 import 'stats_view_model.dart';
 
 /// Stats and history: pick a range (presets or custom dates), pick what to look at,
 /// read the summary, then scan or open any single day.
-class StatsScreen extends StatelessWidget {
+/// One picture from top to bottom: the filters and the summary on the sky, the days as mountains,
+/// and their lake, whose deep water carries the rest of the page.
+class StatsScreen extends StatefulWidget {
   const StatsScreen({super.key});
 
   @override
+  State<StatsScreen> createState() => _StatsScreenState();
+}
+
+class _StatsScreenState extends State<StatsScreen> {
+  Color? _water;
+  late ThemeData _theme;
+
+  @override
   Widget build(BuildContext context) {
+    TickerMode.valuesOf(context); // built again, in the light of the hour, when the tab is opened
     final vm = context.watch<StatsViewModel>();
+    final water = waterColor(SkyLight.now());
+    if (_water != water) {
+      _water = water;
+      _theme = buildTheme(Brightness.dark, colors: waterWords(water));
+    }
     final records = vm.records;
     final n = records.length;
     final maxValue = records.fold<int>(0, (m, r) => math.max(m, vm.value(r)));
+    // The page's own context for sheets and dialogs: they keep the app's colours.
+    void open(DayRecord r) => showDaySheet(context, r);
 
-    return SafeArea(
-      bottom: false,
-      child: RefreshIndicator(
-        onRefresh: vm.load,
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(child: _Header(vm: vm)),
-            SliverToBoxAdapter(child: _RangeChips(vm: vm)),
-            SliverToBoxAdapter(child: _MetricTabs(vm: vm)),
-            SliverToBoxAdapter(
-              child: AnimatedSize(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOut,
-                alignment: Alignment.topCenter,
-                child: vm.metric == Metric.reels ? _AppFilterRow(vm: vm) : const SizedBox(width: double.infinity),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOut,
-                transitionBuilder: (child, a) => FadeTransition(opacity: a, child: child),
-                child: _Summary(key: ValueKey('${vm.metric}-${vm.appFilter}-${vm.from}-${vm.to}'), vm: vm),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: SizedBox(height: 220, child: vm.loaded ? _HistoryChart(vm: vm) : null),
-            ),
-            SliverToBoxAdapter(child: _Extremes(vm: vm)),
-            if (vm.metric == Metric.reels && vm.appFilter == AppFilter.all) SliverToBoxAdapter(child: _Split(vm: vm)),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      child: Theme(
+        data: _theme,
+        child: ScenePage(
+          onRefresh: vm.load,
+          ground: ColoredBox(color: water),
+          scene: Theme(data: _theme, child: _Scene(vm: vm, water: water, page: context, onOpen: open)),
+          children: [
+            _Extremes(vm: vm, onOpen: open),
+            if (vm.metric == Metric.reels && vm.appFilter == AppFilter.all) _Split(vm: vm),
             if (vm.metric == Metric.screen) ...[
-              const SliverToBoxAdapter(child: SectionTitle('Most used apps')),
-              SliverToBoxAdapter(
-                child: vm.loaded && vm.topApps.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: Text(
-                          'No screen time stored for these days. Usage access may be off.',
-                          style: context.type.bodyMedium?.copyWith(color: context.ew.muted),
-                        ),
-                      )
-                    : _TopApps(apps: vm.topApps),
-              ),
+              const SectionTitle('Most used apps'),
+              if (vm.loaded && vm.topApps.isEmpty) const _NoUsage() else _TopApps(apps: vm.topApps),
             ],
-            SliverToBoxAdapter(
-              child: SectionTitle(
-                'Day by day',
-                trailing: Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text('Tap a day for details', style: context.type.bodySmall),
-                ),
+            const _DaysTitle(),
+            for (var i = 0; i < n; i++)
+              FadeSlideIn(
+                key: ValueKey('${vm.from}-${records[n - 1 - i].date}'), // newest first
+                index: i,
+                child: _DayRow(vm: vm, record: records[n - 1 - i], maxValue: maxValue, onOpen: open),
               ),
-            ),
-            SliverList.builder(
-              itemCount: n,
-              itemBuilder: (context, i) {
-                final r = records[n - 1 - i]; // newest first
-                return FadeSlideIn(
-                  key: ValueKey('${vm.from}-${r.date}'),
-                  index: i,
-                  child: _DayRow(vm: vm, record: r, maxValue: maxValue),
-                );
-              },
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: 32)),
           ],
         ),
       ),
     );
   }
+}
+
+/// The top of the page: everything on the sky, then the mountains by the lake.
+class _Scene extends StatelessWidget {
+  const _Scene({required this.vm, required this.water, required this.page, required this.onOpen});
+
+  final StatsViewModel vm;
+  final Color water;
+  final BuildContext page;
+  final void Function(DayRecord record) onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final tall = Mountains.heightOf(context);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: LayoutBuilder(
+            builder: (context, box) => SkyScene(
+              land: Mountains.lake,
+              // The sun and the moon cross the sky over the mountains, clear of the numbers.
+              path: SkyPath(from: 0.10, span: 0.80, top: box.maxHeight - tall),
+              front: (light, _, _) => Stack(
+                children: [
+                  // Shade behind the words.
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: tall - 40,
+                    child: const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x4D0A1230), Color(0x730A1230), Color(0x000A1230)],
+                          stops: [0, 0.82, 1],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: tall,
+                    child: vm.loaded ? _History(vm: vm, light: light, water: water, onOpen: onOpen) : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top, bottom: tall),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Header(vm: vm),
+              _RangeChips(vm: vm, page: page),
+              _MetricTabs(vm: vm),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                alignment: Alignment.topCenter,
+                child: vm.metric == Metric.reels ? _AppFilterRow(vm: vm) : const SizedBox(width: double.infinity),
+              ),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOut,
+                transitionBuilder: (child, a) => FadeTransition(opacity: a, child: child),
+                child: _Summary(key: ValueKey('${vm.metric}-${vm.appFilter}-${vm.from}-${vm.to}'), vm: vm),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _NoUsage extends StatelessWidget {
+  const _NoUsage();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Text(
+          'No screen time stored for these days. Usage access may be off.',
+          style: context.type.bodyMedium?.copyWith(color: context.ew.muted),
+        ),
+      );
+}
+
+class _DaysTitle extends StatelessWidget {
+  const _DaysTitle();
+
+  @override
+  Widget build(BuildContext context) => SectionTitle(
+        'Day by day',
+        trailing: Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: Text('Tap a day for details', style: context.type.bodySmall),
+        ),
+      );
 }
 
 String _fmt(StatsViewModel vm, int v) => vm.metric.isTime ? formatDuration(v) : '$v';
@@ -128,7 +212,7 @@ class _Header extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text('Stats', style: context.type.headlineMedium),
+          Text('Stats', style: skyText(28, 720, height: 1.1)),
           const SizedBox(width: 12),
           Expanded(
             child: Padding(
@@ -156,15 +240,18 @@ class _Header extends StatelessWidget {
 }
 
 class _RangeChips extends StatelessWidget {
-  const _RangeChips({required this.vm});
+  const _RangeChips({required this.vm, required this.page});
 
   final StatsViewModel vm;
 
-  Future<void> _pickCustom(BuildContext context) async {
+  /// For the date picker, which keeps the app's colours.
+  final BuildContext page;
+
+  Future<void> _pickCustom() async {
     final today = LogicalDay.parse(vm.today);
     final initial = DateTimeRange(start: LogicalDay.parse(vm.from), end: LogicalDay.parse(vm.to));
     final picked = await showDateRangePicker(
-      context: context,
+      context: page,
       firstDate: DateTime(today.year - 3),
       lastDate: today,
       currentDate: today,
@@ -177,7 +264,7 @@ class _RangeChips extends StatelessWidget {
     final end = picked.end;
     if (end.difference(start).inDays >= StatsViewModel.maxDays) {
       start = DateTime(end.year, end.month, end.day - (StatsViewModel.maxDays - 1));
-      if (context.mounted) showSnack(context, 'Up to ${StatsViewModel.maxDays} days at a time. Showing the latest.');
+      if (page.mounted) showSnack(page, 'Up to ${StatsViewModel.maxDays} days at a time. Showing the latest.');
     }
     vm.setCustom(start, end);
   }
@@ -198,7 +285,7 @@ class _RangeChips extends StatelessWidget {
             label: custom ? '${formatShortDate(vm.from)} – ${formatShortDate(vm.to)}' : 'Custom',
             icon: Icons.calendar_month_rounded,
             selected: custom,
-            onTap: () => _pickCustom(context),
+            onTap: _pickCustom,
           ),
         ],
       ),
@@ -206,7 +293,7 @@ class _RangeChips extends StatelessWidget {
   }
 }
 
-/// Filter chip: outlined when off, solid ink when on.
+/// Filter chip: dark glass on the sky when off, solid ink when on.
 class _Chip extends StatelessWidget {
   const _Chip({required this.label, required this.selected, required this.onTap, this.icon, this.dot});
 
@@ -232,7 +319,7 @@ class _Chip extends StatelessWidget {
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            color: selected ? c.text : Colors.transparent,
+            color: selected ? c.text : const Color(0x66130E22),
             borderRadius: BorderRadius.circular(10),
             border: Border.all(color: selected ? c.text : c.surfaceHigh, width: 1.5),
           ),
@@ -409,15 +496,18 @@ class _Big extends StatelessWidget {
   }
 }
 
-// ------------------------------------------------------------------ chart
+// ------------------------------------------------------------------ mountains
 
-/// One bar per day, or per week when the range is longer than ~3 months (so bars stay tappable).
-class _HistoryChart extends StatelessWidget {
-  const _HistoryChart({required this.vm});
+/// One mountain per day, or per week when the range is longer than ~3 months.
+class _History extends StatelessWidget {
+  const _History({required this.vm, required this.light, required this.water, required this.onOpen});
 
   final StatsViewModel vm;
+  final ValueListenable<SkyLight> light;
+  final Color water;
+  final void Function(DayRecord record) onOpen;
 
-  /// Ranges longer than this are drawn as weekly bars.
+  /// Ranges longer than this are drawn week by week.
   static const _dailyLimit = 92;
 
   @override
@@ -427,7 +517,7 @@ class _HistoryChart extends StatelessWidget {
     if (records.isEmpty) return const SizedBox.shrink();
 
     // Buckets, oldest first. Weekly buckets are counted back from the newest day,
-    // so the last bar always ends on the last day of the range.
+    // so the last one always ends on the last day of the range.
     final weekly = records.length > _dailyLimit;
     final buckets = <List<DayRecord>>[];
     if (weekly) {
@@ -440,22 +530,9 @@ class _HistoryChart extends StatelessWidget {
       }
     }
     final n = buckets.length;
-    final last = n - 1;
+    // 7 labels at most, fewer with large text.
+    final step = (n * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.4) / 7).ceil();
     int sum(List<DayRecord> b) => b.fold(0, (s, r) => s + vm.value(r));
-    double y(List<DayRecord> b) => vm.metric.isTime ? sum(b) / 3600 : sum(b).toDouble();
-
-    final maxV = buckets.fold<double>(0, (m, b) => math.max(m, y(b)));
-    final fallback = switch (vm.metric) {
-      Metric.reels => 10.0,
-      Metric.screen => 4.0,
-      Metric.habits => math.max(1, records.last.habitsTotal).toDouble(),
-      Metric.tasks => 5.0,
-      Metric.focus => 1.0,
-    };
-    final maxY = maxV == 0 ? fallback : maxV * 1.15;
-    final step = (n / 7).ceil();
-    final stacked = vm.metric == Metric.reels && vm.appFilter == AppFilter.all;
-    final color = _metricColor(c, vm);
 
     String label(int i) {
       final first = buckets[i].first.date;
@@ -464,99 +541,27 @@ class _HistoryChart extends StatelessWidget {
       return formatShortDate(first);
     }
 
-    String tooltipTitle(List<DayRecord> b) => weekly
-        ? '${formatShortDate(b.first.date)} – ${formatShortDate(b.last.date)}'
-        : formatDayKey(b.first.date, vm.today);
-
-    return LayoutBuilder(
-      builder: (context, box) {
-        final barW = ((box.maxWidth - 24) / n * 0.62).clamp(2.0, 18.0);
-        final radius = Radius.circular(math.min(4.0, barW / 2));
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: BarChart(
-            BarChartData(
-              maxY: maxY,
-              alignment: BarChartAlignment.spaceAround,
-              borderData: FlBorderData(show: false),
-              gridData: const FlGridData(show: false),
-              titlesData: FlTitlesData(
-                leftTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 28,
-                    getTitlesWidget: (value, meta) {
-                      final i = value.toInt();
-                      if (i < 0 || i >= n || (last - i) % step != 0) return const SizedBox.shrink();
-                      final current = buckets[i].any((r) => r.date == vm.today);
-                      return SideTitleWidget(
-                        meta: meta,
-                        child: Text(
-                          label(i),
-                          style: context.type.labelSmall?.copyWith(color: current ? c.text : c.muted),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-              ),
-              barTouchData: BarTouchData(
-                touchCallback: (event, response) {
-                  final spot = response?.spot;
-                  // Tapping a daily bar opens that day; weekly bars just show their tooltip.
-                  if (!weekly && event is FlTapUpEvent && spot != null) {
-                    showDaySheet(context, buckets[spot.touchedBarGroupIndex].first);
-                  }
-                },
-                touchTooltipData: BarTouchTooltipData(
-                  getTooltipColor: (_) => c.surfaceHigh,
-                  fitInsideHorizontally: true,
-                  fitInsideVertically: true,
-                  getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                    final b = buckets[groupIndex];
-                    return BarTooltipItem(
-                      '${tooltipTitle(b)}\n',
-                      ewText(12, 520, color: c.muted),
-                      children: [TextSpan(text: _fmt(vm, sum(b)), style: ewText(15, 720, color: c.text))],
-                    );
-                  },
-                ),
-              ),
-              barGroups: [
-                for (var i = 0; i < n; i++)
-                  BarChartGroupData(
-                    x: i,
-                    barRods: [
-                      BarChartRodData(
-                        toY: y(buckets[i]),
-                        width: barW,
-                        color: y(buckets[i]) == 0
-                            ? c.surfaceHigh
-                            : (i == last || stacked ? color : color.withValues(alpha: 0.72)),
-                        borderRadius: BorderRadius.vertical(top: radius),
-                        rodStackItems: !stacked || y(buckets[i]) == 0
-                            ? null
-                            : () {
-                                final ig = buckets[i].fold<int>(0, (s, r) => s + r.reels.instagram).toDouble();
-                                final all = buckets[i].fold<int>(0, (s, r) => s + r.reels.total).toDouble();
-                                return [
-                                  BarChartRodStackItem(0, ig, c.insta),
-                                  BarChartRodStackItem(ig, all, c.shorts),
-                                ];
-                              }(),
-                      ),
-                    ],
-                  ),
-              ],
-            ),
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOutCubic,
-          ),
-        );
-      },
+    final both = vm.metric == Metric.reels && vm.appFilter == AppFilter.all;
+    return Mountains(
+      light: light,
+      page: water,
+      onOpen: weekly ? null : (i) => onOpen(buckets[i].first),
+      data: RangeData(
+        values: [for (final b in buckets) sum(b).toDouble()],
+        // Instagram below, YouTube on top of it.
+        parts: both ? [for (final b in buckets) b.fold<int>(0, (s, r) => s + r.reels.instagram).toDouble()] : null,
+        tone: both ? c.shorts : _metricColor(c, vm),
+        partTone: c.insta,
+        average: (vm.average * (weekly ? 7 : 1)).toDouble(),
+        labels: [for (var i = 0; i < n; i++) (n - 1 - i) % step == 0 ? label(i) : null],
+        titles: [
+          for (final b in buckets)
+            weekly
+                ? '${formatShortDate(b.first.date)} – ${formatShortDate(b.last.date)}'
+                : formatDayKey(b.first.date, vm.today),
+        ],
+        numbers: [for (final b in buckets) _fmt(vm, sum(b))],
+      ),
     );
   }
 }
@@ -564,9 +569,10 @@ class _HistoryChart extends StatelessWidget {
 // ------------------------------------------------------------------ extras
 
 class _Extremes extends StatelessWidget {
-  const _Extremes({required this.vm});
+  const _Extremes({required this.vm, required this.onOpen});
 
   final StatsViewModel vm;
+  final void Function(DayRecord record) onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -576,7 +582,7 @@ class _Extremes extends StatelessWidget {
     if (best == null || worst == null) return const SizedBox(height: 4);
     final c = context.ew;
     Widget row(String label, DayRecord r, Color color) => InkWell(
-          onTap: () => showDaySheet(context, r),
+          onTap: () => onOpen(r),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             child: Row(
@@ -704,11 +710,12 @@ Color appColor(EwColors c, String pkg) => switch (pkg) {
     };
 
 class _DayRow extends StatelessWidget {
-  const _DayRow({required this.vm, required this.record, required this.maxValue});
+  const _DayRow({required this.vm, required this.record, required this.maxValue, required this.onOpen});
 
   final StatsViewModel vm;
   final DayRecord record;
   final int maxValue;
+  final void Function(DayRecord record) onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -718,7 +725,7 @@ class _DayRow extends StatelessWidget {
     final color = _metricColor(c, vm);
     final isToday = record.date == vm.today;
     return InkWell(
-      onTap: () => showDaySheet(context, record),
+      onTap: () => onOpen(record),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
         child: Row(

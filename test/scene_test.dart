@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:ew_brother_ew/data/repositories.dart';
 import 'package:ew_brother_ew/domain/games.dart';
 import 'package:ew_brother_ew/domain/models.dart';
 import 'package:ew_brother_ew/domain/puzzles/ice_slide.dart';
@@ -15,6 +16,8 @@ import 'package:ew_brother_ew/ui/features/play/star_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/town_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/twin_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/village_scene.dart';
+import 'package:ew_brother_ew/ui/features/review/review_screen.dart';
+import 'package:ew_brother_ew/ui/features/stats/mountain_scene.dart';
 import 'package:ew_brother_ew/ui/features/today/sky_scene.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +25,12 @@ import 'package:flutter_test/flutter_test.dart';
 /// The drawn games: the picture must end where the rules say.
 void main() {
   const padding = EdgeInsets.only(top: 90, bottom: 24);
+
+  double contrast(Color a, Color b) {
+    final x = a.computeLuminance() + 0.05;
+    final y = b.computeLuminance() + 0.05;
+    return x > y ? x / y : y / x;
+  }
 
   group('Jugs scene', () {
     test('a leaning jug pours exactly when its liquid reaches the lip', () {
@@ -341,19 +350,30 @@ void main() {
       expect(plantSize(400), lessThanOrEqualTo(1));
     });
 
-    test('every plant has room, next to the others and above the end of the grass', () {
-      for (final width in const [320.0, 390.0, 800.0]) {
-        for (var n = 0; n <= 24; n++) {
-          final l = GardenLayout(width: width, sky: 140, count: n);
-          expect(l.count, math.max(1, n));
-          for (var i = 0; i < l.count; i++) {
-            final plot = l.plot(i);
-            expect(plot.left, greaterThanOrEqualTo(-0.01), reason: '$n on $width');
-            expect(plot.right, lessThanOrEqualTo(width + 0.01), reason: '$n on $width');
-            expect(plot.bottom, lessThan(l.height), reason: '$n on $width');
-            for (var k = 0; k < i; k++) {
-              expect(plot.deflate(0.01).overlaps(l.plot(k)), isFalse, reason: '$k and $i of $n on $width');
-            }
+    test('a plant and its tag fit in the strip, however narrow or tall it is', () {
+      for (final width in const [320.0, 360.0, 390.0, 800.0]) {
+        final spot = PlantSpot(width);
+        // Glass bell and its knob above the foot, the tag below it.
+        final above = (82 + 12 + 6 + 4) * spot.scale;
+        for (final tall in [spot.height, spot.height + 40, spot.height * 2]) {
+          final foot = spot.foot(tall);
+          expect(foot.dy - above, greaterThanOrEqualTo(0), reason: '$width x $tall');
+          expect(foot.dy + 24, lessThanOrEqualTo(tall), reason: '$width x $tall');
+          expect(foot.dx + 26 * spot.scale, lessThan(spot.wide), reason: '$width');
+        }
+        // The words, seven days of them, and the tick beside it.
+        expect(width - spot.wide - 4 - 8 - 62, greaterThan(150), reason: '$width');
+      }
+    });
+
+    test('words on the lawn are readable at every hour', () {
+      for (var hour = 0.0; hour < 24; hour += 0.25) {
+        final light = SkyLight(hour);
+        final words = brightLawn(light) ? dayLawn : nightLawn;
+        for (final odd in const [true, false]) {
+          final lawn = lawnColor(light, odd: odd);
+          for (final c in [words.text, words.muted, words.good, words.warn]) {
+            expect(contrast(c, lawn), greaterThan(4.5), reason: '$c at $hour');
           }
         }
       }
@@ -393,6 +413,107 @@ void main() {
       expect(p.sleep, closeTo(1, 0.01));
       stage.set([], '2026-12-24');
       expect(stage.plants, isEmpty);
+    });
+  });
+
+  group('Mountains', () {
+    test('a mountain is exactly as high as its number and hides no other top', () {
+      for (final width in const [320.0, 390.0, 800.0]) {
+        for (final n in const [1, 7, 10]) {
+          final l = RangeLayout(width: width, count: n);
+          expect(l.alone, isTrue);
+          expect(l.foot, lessThan(l.slot));
+          for (var i = 0; i < n; i++) {
+            final box = l.mountain(i, 200, 120).getBounds();
+            expect(box.top, closeTo(80, 0.01), reason: '$width, $i of $n');
+            expect(box.bottom, closeTo(200, 0.01), reason: '$width, $i of $n');
+            expect(l.at(l.x(i)), i);
+          }
+          expect(l.at(-50), 0);
+          expect(l.at(width + 50), n - 1);
+        }
+      }
+    });
+
+    test('a long range goes through every number and never above it', () {
+      for (final n in const [11, 30, 92, 53]) {
+        final l = RangeLayout(width: 390, count: n);
+        expect(l.alone, isFalse);
+        final highs = [for (var i = 0; i < n; i++) i % 5 == 0 ? 0.0 : RangeLayout.tallest * scatter(i, 9)];
+        final range = l.range(highs, 200);
+        for (var i = 0; i < n; i++) {
+          final top = 200 - highs[i];
+          expect(range.contains(Offset(l.x(i), top - 1)), isFalse, reason: '$i of $n');
+          if (highs[i] > 6) expect(range.contains(Offset(l.x(i), top + 5)), isTrue, reason: '$i of $n');
+          expect(l.at(l.x(i)), i);
+        }
+        expect(range.getBounds().top, closeTo(200 - highs.reduce(math.max), 0.01));
+      }
+    });
+
+    test('words on the water are readable at every hour', () {
+      for (var hour = 0.0; hour < 24; hour += 0.25) {
+        final water = waterColor(SkyLight(hour));
+        final words = waterWords(water);
+        for (final c in [words.text, words.muted, words.good, words.warn, words.bad, words.insta, words.shorts]) {
+          expect(contrast(c, water), greaterThan(4.5), reason: '$c at $hour');
+        }
+      }
+    });
+  });
+
+  group('Your week', () {
+    List<DayRecord> days(String month, int first, {int reels = 0, int tasks = 0, int ticks = 0, int due = 0}) => [
+          for (var i = 0; i < 7; i++)
+            DayRecord(
+              date: '$month-${(first + i).toString().padLeft(2, '0')}',
+              reels: ReelDay(date: '$month-${(first + i).toString().padLeft(2, '0')}', instagram: reels, youtube: 0, seconds: 0),
+              screenSeconds: 0,
+              habitsDone: ticks,
+              habitsTotal: due,
+              tasksDone: i == 3 ? tasks + 1 : tasks,
+              focusSeconds: 0,
+            ),
+        ];
+
+    test('compares the week with the one before', () {
+      final w = WeekReview(
+        days('2026-12', 14, reels: 40, tasks: 2, ticks: 3, due: 4),
+        days('2026-12', 7, reels: 50, tasks: 1, ticks: 1, due: 4),
+        const [],
+      );
+      expect(w.reels, 280);
+      expect(w.reelsChange, '20% fewer than last week');
+      expect(w.moreReels, isFalse);
+      expect(w.tasks, 15);
+      expect(w.tasksChange, '+7 on last week');
+      expect(w.ticks, 21);
+      expect(w.consistency, 75);
+      expect(w.good, isTrue);
+      expect(w.bestDay, 'Best day: Thursday');
+      expect(w.bestStreak, isNull);
+    });
+
+    test('says nothing it cannot know in a first or an empty week', () {
+      final empty = [
+        for (final r in days('2026-12', 7))
+          DayRecord(
+            date: r.date,
+            reels: r.reels,
+            screenSeconds: 0,
+            habitsDone: 0,
+            habitsTotal: 0,
+            tasksDone: 0,
+            focusSeconds: 0,
+          ),
+      ];
+      final w = WeekReview(empty, empty, const []);
+      expect(w.tasksChange, isNull);
+      expect(w.reelsChange, isNull);
+      expect(w.consistency, isNull);
+      expect(w.bestDay, isNull);
+      expect(w.good, isFalse);
+      expect(WeekReview(days('2026-12', 14, reels: 9), empty, const []).tasksChange, 'New this week');
     });
   });
 }

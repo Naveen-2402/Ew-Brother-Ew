@@ -17,15 +17,15 @@
         android:scaleType="fitXY"
         android:src="@drawable/widget_scene_preview" />
 
-    <!-- The frozen lake the habits and tasks stand on, painted by TodayWidget.kt; its snow overlaps the shore. -->
+    <!-- The meadow the habits and tasks stand in, painted by TodayWidget.kt; it reaches up to the village. -->
     <ImageView
-        android:id="@+id/w_ice"
+        android:id="@+id/w_meadow"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_marginTop="64dp"
+        android:layout_marginTop="60dp"
         android:importantForAccessibility="no"
         android:scaleType="fitXY"
-        android:src="@drawable/widget_ice_preview" />
+        android:src="@drawable/widget_meadow_preview" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -255,7 +255,7 @@
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:text="No tasks today. Tap + to add one."
-            android:textColor="@color/ice_head"
+            android:textColor="@color/meadow_head"
             android:textSize="13sp"
             android:visibility="gone" />
 

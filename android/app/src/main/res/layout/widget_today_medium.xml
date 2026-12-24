@@ -76,7 +76,7 @@
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp"
                 android:text="No tasks today."
-                android:textColor="@color/ice_head"
+                android:textColor="@color/meadow_head"
                 android:textSize="13sp"
                 android:visibility="gone" />
 

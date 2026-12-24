@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The meadow shown in the widget picker, and until TodayWidget.kt has painted the real one. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:top="7dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#183840"
+                android:endColor="#0F2628"
+                android:startColor="#1F4450" />
+            <corners
+                android:bottomLeftRadius="@dimen/widget_radius"
+                android:bottomRightRadius="@dimen/widget_radius" />
+        </shape>
+    </item>
+</layer-list>

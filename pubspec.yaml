@@ -14,7 +14,6 @@ dependencies:
   provider: 6.1.5+1
   sqflite: 2.4.5
   path: any
-  fl_chart: 1.3.0
 
 dev_dependencies:
   flutter_test:
@@ -48,6 +47,7 @@ flutter:
     - shaders/desk.frag
     - shaders/letter.frag
     - shaders/today_sky.frag
+    - shaders/mountain.frag
   fonts:
     - family: Bricolage
       fonts:

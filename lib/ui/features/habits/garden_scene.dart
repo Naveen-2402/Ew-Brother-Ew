@@ -5,57 +5,79 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../../domain/models.dart';
-import '../../core/habit_icons.dart';
 import '../../core/theme.dart';
 import '../play/game_scene.dart';
 import '../today/sky_scene.dart';
 
-/// The garden above the habit list: every habit is a plant that grows with its streak. It opens
-/// up and gets watered when the habit is done today, and sleeps under a glass bell while the
-/// habit is paused. The wooden tag in front has the habit's icon and its streak.
+/// The Habits page is one garden: the sky and the fence on top, then a strip of lawn per habit with
+/// its plant on the left. The plant grows with the streak, opens up and gets watered when the habit
+/// is done today, and sleeps under a glass bell while it is paused. The wooden tag in front has the
+/// habit's icon and its streak.
 
 /// How big a plant is (0 to 1) after a [streak] of days: fast in the first weeks, full after about 60.
 double plantSize(int streak) => streak <= 0 ? 0 : 0.10 + 0.90 * (1 - math.exp(-streak / 14));
 
-/// Where the plants stand, in px.
-class GardenLayout {
-  /// [sky]: height down to the fence.
-  GardenLayout({required this.width, required this.sky, required int count}) : count = math.max(1, count) {
-    rows = this.count <= 5 ? 1 : (this.count <= 14 ? 2 : (this.count / 7).ceil());
-    perRow = (this.count / rows).ceil();
-    scale = (width / perRow / 78).clamp(0.62, 1.25);
-  }
+/// Where a plant stands in its strip of lawn, in px.
+class PlantSpot {
+  PlantSpot(double width) : wide = (width * 0.27).clamp(76.0, 128.0);
 
-  final double width;
-  final double sky;
+  /// The room on the left that belongs to the plant.
+  final double wide;
 
-  /// Beds: at least one, also without habits.
-  final int count;
-  late final int rows;
-  late final int perRow;
+  /// Size of the plant.
+  double get scale => wide / 94;
 
-  /// Size of the plants.
-  late final double scale;
+  /// A strip has to be this high for a grown plant under its glass.
+  double get height => 104 * scale + 36;
 
-  /// From one row to the next: a plant and the tag of the one behind it.
-  double get _gap => 100 * scale + 26;
-  double get height => sky + 98 * scale + (rows - 1) * _gap + 52;
-
-  /// The foot of plant [i].
-  Offset at(int i) {
-    final row = i ~/ perRow;
-    final inRow = math.min(perRow, count - row * perRow);
-    final k = i - row * perRow;
-    return Offset(width * (k + 0.5) / inRow, sky + 98 * scale + row * _gap + (k.isOdd ? 6 * scale : 0));
-  }
-
-  /// Where a tap opens plant [i].
-  Rect plot(int i) {
-    final foot = at(i);
-    final wide = math.min(width / perRow, 90 * scale);
-    return Rect.fromLTRB(foot.dx - wide / 2, foot.dy - 86 * scale, foot.dx + wide / 2, foot.dy + 24);
-  }
+  /// The foot of the plant in a strip that is [tall].
+  Offset foot(double tall) => Offset(wide / 2, math.min(tall - 30, tall / 2 + 52 * scale));
 }
+
+/// By day the lawn is bright and has dark words on it, from dusk to dawn it's the other way round.
+bool brightLawn(SkyLight l) => l.day > 0.5;
+
+/// The lawn is mown in stripes, one per habit.
+Color lawnColor(SkyLight l, {required bool odd}) => brightLawn(l)
+    ? mixColor(
+        odd ? const Color(0xFF94C97A) : const Color(0xFF86BE6C),
+        odd ? const Color(0xFFB4C274) : const Color(0xFFA6B566),
+        l.glow,
+      )
+    : mixColor(
+        odd ? const Color(0xFF23424A) : const Color(0xFF1B353F),
+        odd ? const Color(0xFF434F36) : const Color(0xFF39452F),
+        l.glow,
+      );
+
+/// The colours of the words on the lawn.
+const nightLawn = EwColors(
+  bg: Color(0xFF1B353F),
+  surface: Color(0xFF2A4A52),
+  surfaceHigh: Color(0xFF48696C),
+  text: Color(0xFFF2ECE3),
+  muted: Color(0xFFB8D0C8),
+  good: Color(0xFFA6E38E),
+  warn: Color(0xFFFFC46A),
+  bad: Color(0xFFFF8A84),
+  insta: Color(0xFFF58BB0),
+  shorts: Color(0xFF8EC9FF),
+  onAccent: Color(0xFF13251A),
+);
+
+const dayLawn = EwColors(
+  bg: Color(0xFF86BE6C),
+  surface: Color(0xFFA6D690),
+  surfaceHigh: Color(0xFF6CA456),
+  text: Color(0xFF0C2612),
+  muted: Color(0xFF1C3F21),
+  good: Color(0xFF0F4A22),
+  warn: Color(0xFF643000),
+  bad: Color(0xFF7A1410),
+  insta: Color(0xFF7A1F42),
+  shorts: Color(0xFF0E3F70),
+  onAccent: Color(0xFFF2FFE8),
+);
 
 class Plant {
   Plant(this.id);
@@ -78,6 +100,12 @@ class Plant {
 
   /// Seconds since it was watered.
   double watered = 9;
+
+  /// [share] of the way to a plant in bloom after [streak] days.
+  void show(int streak, double share) {
+    size = plantSize(streak) * share;
+    open = share;
+  }
 }
 
 /// The plants on their way to what the habits say.
@@ -125,168 +153,63 @@ class GardenStage {
   }
 }
 
-/// The garden under its sky, with [child] (the title) on it. A tap on a plant calls [onPlant].
-class HabitGarden extends StatefulWidget {
-  const HabitGarden({
-    super.key,
-    required this.habits,
-    required this.today,
-    required this.page,
-    required this.onPlant,
-    required this.child,
-  });
+/// The top of the page: the sky and the garden fence, with [child] (the title) on them.
+class GardenSky extends StatelessWidget {
+  const GardenSky({super.key, required this.child});
 
-  final List<HabitStatus> habits;
-  final String today;
-
-  /// The page's own colour, which the grass runs out into.
-  final Color page;
-  final void Function(HabitStatus habit) onPlant;
   final Widget child;
 
-  @override
-  State<HabitGarden> createState() => _HabitGardenState();
-}
-
-class _HabitGardenState extends State<HabitGarden> {
-  final _stage = GardenStage();
-
-  @override
-  void initState() {
-    super.initState();
-    _stage.set(widget.habits, widget.today);
-  }
-
-  @override
-  void didUpdateWidget(HabitGarden old) {
-    super.didUpdateWidget(old);
-    _stage.set(widget.habits, widget.today);
-  }
+  /// Lawn below the horizon.
+  static const _land = 22.0;
 
   @override
   Widget build(BuildContext context) {
-    final habits = widget.habits;
     final text = MediaQuery.textScalerOf(context).scale(100) / 100;
-    final sky = MediaQuery.paddingOf(context).top + 84 + 24 * math.max(1.0, text);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final l = GardenLayout(width: box.maxWidth, sky: sky, count: habits.length);
-        return SizedBox(
-          height: l.height,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: SkyScene(
-                  land: l.height - sky,
-                  step: _stage.step,
-                  front: (light, frame, time) => Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          painter: GardenGroundPainter(
-                            layout: l,
-                            light: light,
-                            page: widget.page,
-                            tags: [for (final h in habits) (habitIcon(h.habit.icon), h.streak)],
-                          ),
-                        ),
-                      ),
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          painter: PlantsPainter(
-                            layout: l,
-                            plants: _stage.plants,
-                            light: light,
-                            time: time,
-                            repaint: Listenable.merge([frame, light]),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              // The rows below say the same to a screen reader, and open the same page.
-              for (final (i, h) in habits.indexed)
-                Positioned.fromRect(
-                  rect: l.plot(i),
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    excludeFromSemantics: true,
-                    onTap: () => widget.onPlant(h),
-                  ),
-                ),
-              Positioned(left: 0, right: 0, top: MediaQuery.paddingOf(context).top, child: widget.child),
-            ],
+    final top = MediaQuery.paddingOf(context).top;
+    return SizedBox(
+      height: top + 84 + 26 * math.max(1.0, text) + _land,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: SkyScene(
+              land: _land,
+              path: SkyPath(span: 0.17, top: top), // under the status bar, left of the button
+              front: (light, _, _) => RepaintBoundary(child: CustomPaint(painter: GardenFencePainter(light: light, land: _land))),
+            ),
           ),
-        );
-      },
+          Positioned(left: 0, right: 0, top: top, child: child),
+        ],
+      ),
     );
   }
 }
 
-/// Hills, the fence, grass, the beds and their tags. Painted again when the light changes.
-class GardenGroundPainter extends CustomPainter {
-  GardenGroundPainter({required this.layout, required this.light, required this.page, required this.tags})
-      : super(repaint: light);
+/// The hills behind the garden, the first grass and the fence.
+class GardenFencePainter extends CustomPainter {
+  GardenFencePainter({required this.light, required this.land}) : super(repaint: light);
 
-  final GardenLayout layout;
   final ValueListenable<SkyLight> light;
-  final Color page;
-
-  /// Icon and streak per plant.
-  final List<(IconData, int)> tags;
+  final double land;
 
   @override
   void paint(Canvas canvas, Size size) {
     final l = light.value;
     final w = size.width;
-    final hz = layout.sky;
-    Paint down(double from, double to, List<Color> colors, [List<double>? stops]) =>
-        Paint()..shader = ui.Gradient.linear(Offset(0, from), Offset(0, to), colors, stops);
-
+    final hz = size.height - land;
     canvas.drawPath(
       hills(size, hz + 2, 30, 75, 0.4),
-      down(hz - 30, hz, [
-        l.tint(const Color(0xFF2C3260), const Color(0xFF8A4E6E), const Color(0xFF6FA3B4)),
-        l.tint(const Color(0xFF2A3560), const Color(0xFF9A5C64), const Color(0xFF8FBCB4)),
-      ]),
+      Paint()
+        ..shader = ui.Gradient.linear(Offset(0, hz - 30), Offset(0, hz), [
+          l.tint(const Color(0xFF2C3260), const Color(0xFF8A4E6E), const Color(0xFF6FA3B4)),
+          l.tint(const Color(0xFF2A3560), const Color(0xFF9A5C64), const Color(0xFF8FBCB4)),
+        ]),
     );
     canvas.drawPath(
       hills(size, hz + 10, 18, 52, 2.2),
       Paint()..color = l.tint(const Color(0xFF1A2A48), const Color(0xFF573A54), const Color(0xFF4E8A6A)),
     );
-    canvas.drawRect(
-      Rect.fromLTRB(0, hz + 4, w, size.height),
-      down(
-        hz + 4,
-        size.height,
-        [
-          l.tint(const Color(0xFF1E3A48), const Color(0xFF6E7A4C), const Color(0xFF6CA858)),
-          l.tint(const Color(0xFF16303A), const Color(0xFF4A5A3E), const Color(0xFF4E8C48)),
-          page,
-        ],
-        const [0, 0.78, 1],
-      ),
-    );
+    canvas.drawRect(Rect.fromLTRB(0, hz + 4, w, size.height), Paint()..color = lawnColor(l, odd: false));
     _fence(canvas, l, w, hz + 10);
-    paintGrass(canvas, l, w, hz + 18, size.height - 30, (w * (size.height - hz) / 420).round());
-    // Small flowers between the blades.
-    for (var i = 0; i < w / 9; i++) {
-      final at = Offset(pick(i, 21) * w, hz + 22 + pick(i, 22) * (size.height - hz - 62));
-      final petal = l.tint(const Color(0xFF8E9CD0), const Color(0xFFF0C0A0), i.isEven ? const Color(0xFFFFFFFF) : const Color(0xFFFFE27A));
-      for (var k = 0; k < 5; k++) {
-        canvas.drawCircle(at + Offset.fromDirection(k * 1.257, 1.5), 1.1, Paint()..color = petal);
-      }
-      canvas.drawCircle(at, 0.9, Paint()..color = const Color(0xFFE0A030));
-    }
-    for (var i = 0; i < layout.count; i++) {
-      _bed(canvas, l, i);
-    }
-    for (final (i, (icon, streak)) in tags.indexed) {
-      _tag(canvas, layout.at(i) + Offset(0, 13 * math.min(1.0, layout.scale)), icon, streak);
-    }
   }
 
   void _fence(Canvas canvas, SkyLight l, double w, double y) {
@@ -316,13 +239,72 @@ class GardenGroundPainter extends CustomPainter {
     }
   }
 
-  /// A mound of earth with a few stones in it.
-  void _bed(Canvas canvas, SkyLight l, int i) {
-    Color earth(Color c) => mixColor(c, const Color(0xFF0E1838), (1 - l.day) * (1 - l.glow * 0.6) * 0.30);
+  @override
+  bool shouldRepaint(GardenFencePainter old) => old.land != land;
+}
+
+/// One strip of lawn. With a [tag] (icon and streak) there is a plant's bed in it, too.
+class LawnPainter extends CustomPainter {
+  LawnPainter({required this.light, required this.index, this.tag});
+
+  final SkyLight light;
+
+  /// Counted from the fence, 0 first.
+  final int index;
+  final (IconData, int)? tag;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    canvas.drawRect(Offset.zero & size, Paint()..color = lawnColor(light, odd: index == 0 ? false : index.isEven));
+    if (index > 0) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(0, 8)
+          ..quadraticBezierTo(w / 2, -4, w, 8)
+          ..lineTo(w, h)
+          ..lineTo(0, h)
+          ..close(),
+        Paint()..color = lawnColor(light, odd: index.isOdd),
+      );
+    }
+    paintGrass(canvas, light, w, 12, h, (w * h / 420).round(), seed: index * 11, even: true);
+
+    // Small flowers, clear of the words.
+    final spot = PlantSpot(w);
+    for (var i = 0; i < 7; i++) {
+      final across = scatter(i, 21 + index * 11);
+      final at = Offset(
+        i.isEven ? across * spot.wide : w - across * 66,
+        18 + scatter(i, 22 + index * 11) * (h - 30),
+      );
+      final petal = light.tint(
+        const Color(0xFF8E9CD0),
+        const Color(0xFFF0C0A0),
+        i.isEven ? const Color(0xFFFFFFFF) : const Color(0xFFFFE27A),
+      );
+      for (var k = 0; k < 5; k++) {
+        canvas.drawCircle(at + Offset.fromDirection(k * 1.257, 1.5), 1.1, Paint()..color = petal);
+      }
+      canvas.drawCircle(at, 0.9, Paint()..color = const Color(0xFFE0A030));
+    }
+    final t = tag;
+    if (t == null) return;
+    paintBed(canvas, light, spot.foot(h), spot.scale, t, index);
+  }
+
+  /// A mound of earth with a few stones in it at the [foot] of a plant, and its [tag].
+  static void paintBed(Canvas canvas, SkyLight light, Offset foot, double scale, (IconData, int) tag, int seed) {
+    _bed(canvas, light, foot, scale, seed);
+    _tag(canvas, foot + Offset(0, 13 * math.min(1.0, scale)), tag.$1, tag.$2);
+  }
+
+  static void _bed(Canvas canvas, SkyLight light, Offset at, double scale, int seed) {
+    Color earth(Color c) => mixColor(c, const Color(0xFF0E1838), (1 - light.day) * (1 - light.glow * 0.6) * 0.30);
     canvas.save();
-    final at = layout.at(i);
     canvas.translate(at.dx, at.dy);
-    canvas.scale(layout.scale);
+    canvas.scale(scale);
     canvas.drawOval(const Rect.fromLTRB(-25, -3.5, 29, 9.5), Paint()..color = const Color(0x4D060A14));
     canvas.drawPath(
       Path()
@@ -335,7 +317,7 @@ class GardenGroundPainter extends CustomPainter {
     );
     for (var k = 0; k < 14; k++) {
       canvas.drawCircle(
-        Offset((pick(k + i * 5, 40) - 0.5) * 42, -3.4 + 4 * pick(k + i * 5, 41)),
+        Offset((pick(k + seed * 5, 40) - 0.5) * 42, -3.4 + 4 * pick(k + seed * 5, 41)),
         0.8 + 0.9 * pick(k, 42),
         Paint()..color = earth(k.isOdd ? const Color(0xFFA87E5E) : const Color(0xFF3A241A)).withValues(alpha: 0.7),
       );
@@ -343,7 +325,7 @@ class GardenGroundPainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _tag(Canvas canvas, Offset at, IconData icon, int streak) {
+  static void _tag(Canvas canvas, Offset at, IconData icon, int streak) {
     const ink = Color(0xFF3A2210);
     final sign = TextPainter(
       text: TextSpan(
@@ -382,24 +364,24 @@ class GardenGroundPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(GardenGroundPainter old) => true; // only built again when the habits change
+  bool shouldRepaint(LawnPainter old) => old.light != light || old.index != index || old.tag != tag;
 }
 
 const _leafGreen = Color(0xFF4E9A48);
 const _white = Color(0xFFFFFFFF);
 
-/// The plants, swaying a little, with butterflies by day and fireflies at night.
-class PlantsPainter extends CustomPainter {
-  PlantsPainter({
-    required this.layout,
-    required this.plants,
+/// One plant, swaying a little, with a butterfly by day and fireflies at night over its lawn.
+class PlantPainter extends CustomPainter {
+  PlantPainter({
+    required this.plant,
+    required this.index,
     required this.light,
     required this.time,
     required Listenable repaint,
   }) : super(repaint: repaint);
 
-  final GardenLayout layout;
-  final List<Plant> plants;
+  final Plant plant;
+  final int index;
   final ValueListenable<SkyLight> light;
   final double Function() time;
 
@@ -427,6 +409,13 @@ class PlantsPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    final spot = PlantSpot(size.width);
+    paintAt(canvas, spot.foot(size.height), spot.scale);
+    _visitors(size, spot, time() % 1000);
+  }
+
+  /// Only the plant, its foot [at].
+  void paintAt(Canvas canvas, Offset at, double scale) {
     _c = canvas;
     if (_leaves.length + _petals.length + _balls.length > 160) {
       _leaves.clear();
@@ -435,21 +424,16 @@ class PlantsPainter extends CustomPainter {
     }
     _l = light.value;
     final now = time() % 1000;
-    for (final (i, p) in plants.indexed) {
-      if (i >= layout.count) break;
-      final at = layout.at(i);
-      canvas.save();
-      canvas.translate(at.dx, at.dy);
-      canvas.scale(layout.scale);
-      canvas.translate(0, -4);
-      _plant(p, (0.02 + 0.05 * math.sin(now * 1.1 + i * 1.9)) * (1 - p.sleep), now);
-      canvas.restore();
-    }
-    _visitors(size, now);
+    canvas.save();
+    canvas.translate(at.dx, at.dy);
+    canvas.scale(scale);
+    canvas.translate(0, -4);
+    _plant(plant, (0.02 + 0.05 * math.sin(now * 1.1 + index * 1.9)) * (1 - plant.sleep), now);
+    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(PlantsPainter old) => true;
+  bool shouldRepaint(PlantPainter old) => true; // only built again when the habits change
 
   /// A colour in this light, pale while asleep.
   Color _tone(Color c) {
@@ -855,43 +839,40 @@ class PlantsPainter extends CustomPainter {
     _c.restore();
   }
 
-  /// Two butterflies by day, fireflies at night.
-  void _visitors(Size size, double now) {
-    final low = size.height - 40;
-    final high = layout.sky + 20;
+  /// A butterfly by day when the habit is done, fireflies at night.
+  void _visitors(Size size, PlantSpot spot, double now) {
     final day = _l.day * (1 - _l.glow);
-    if (day > 0.5 && plants.any((p) => p.done)) {
-      for (var i = 0; i < 2; i++) {
-        final t = now * 0.21 + i * 2.6;
-        final at = Offset(
-          size.width * (0.5 + 0.40 * math.sin(t * 1.3 + i)),
-          high + (low - high) * (0.36 + 0.26 * math.sin(t * 2.1 + i * 1.7)) + 5 * math.sin(now * 3 + i),
-        );
-        final flap = 0.25 + 0.75 * math.sin(now * 9 + i * 2).abs();
-        final wing = Paint()..color = i == 0 ? const Color(0xFFFFA43C) : const Color(0xFF9CC8FF);
-        _c.save();
-        _c.translate(at.dx, at.dy);
-        _c.rotate(0.4 * math.cos(t * 1.3 + i));
-        for (final side in const [-1.0, 1.0]) {
-          _c.drawOval(Rect.fromCenter(center: Offset(side * 3.4 * flap, -2), width: 6.4 * flap, height: 7.4), wing);
-          _c.drawOval(Rect.fromCenter(center: Offset(side * 2.6 * flap, 3), width: 4.6 * flap, height: 5), wing);
-        }
-        _c.drawOval(
-          Rect.fromCenter(center: Offset.zero, width: 1.5, height: 8),
-          Paint()..color = const Color(0xFF2A1C18),
-        );
-        _c.restore();
+    if (day > 0.5 && plant.done && plant.sleep == 0) {
+      final t = now * 0.27 + index * 2.6;
+      final at = Offset(
+        spot.wide * (0.52 + 0.40 * math.sin(t * 1.3 + index)),
+        size.height * (0.34 + 0.20 * math.sin(t * 2.1 + index * 1.7)) + 5 * math.sin(now * 3 + index),
+      );
+      final flap = 0.25 + 0.75 * math.sin(now * 9 + index * 2).abs();
+      final wing = Paint()..color = index.isEven ? const Color(0xFFFFA43C) : const Color(0xFF9CC8FF);
+      _c.save();
+      _c.translate(at.dx, at.dy);
+      _c.rotate(0.4 * math.cos(t * 1.3 + index));
+      for (final side in const [-1.0, 1.0]) {
+        _c.drawOval(Rect.fromCenter(center: Offset(side * 3.4 * flap, -2), width: 6.4 * flap, height: 7.4), wing);
+        _c.drawOval(Rect.fromCenter(center: Offset(side * 2.6 * flap, 3), width: 4.6 * flap, height: 5), wing);
       }
+      _c.drawOval(
+        Rect.fromCenter(center: Offset.zero, width: 1.5, height: 8),
+        Paint()..color = const Color(0xFF2A1C18),
+      );
+      _c.restore();
     }
     if (_l.day < 0.4) {
-      for (var i = 0; i < 9; i++) {
-        final on = math.pow(math.max(0.0, math.sin(now * 0.9 + i * 2.1)), 3).toDouble() * (1 - _l.day * 2.5);
+      for (var i = 0; i < 3; i++) {
+        final k = index * 3 + i;
+        final on = math.pow(math.max(0.0, math.sin(now * 0.9 + k * 2.1)), 3).toDouble() * (1 - _l.day * 2.5);
         if (on < 0.02) continue;
         final at = Offset(
-          size.width * (0.06 + 0.88 * pick(i, 2)) + 18 * math.sin(now * 0.31 + i * 1.7),
-          high + (low - high) * pick(i, 7) + 10 * math.sin(now * 0.47 + i * 2.3),
+          size.width * (0.06 + 0.88 * scatter(k, 31)) + 18 * math.sin(now * 0.31 + k * 1.7),
+          size.height * (0.12 + 0.76 * scatter(k, 32)) + 8 * math.sin(now * 0.47 + k * 2.3),
         );
-        paintGlow(_c, at, 9, const Color(0xFFE6FF8A), 0.55 * on);
+        paintGlow(_c, at, 9, const Color(0xFFE6FF8A), 0.45 * on);
         _c.drawCircle(at, 1.2, Paint()..color = const Color(0xFFF6FFD0).withValues(alpha: math.min(1.0, on)));
       }
     }

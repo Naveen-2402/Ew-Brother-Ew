@@ -128,8 +128,9 @@ TextStyle ewText(
       letterSpacing: letterSpacing,
     );
 
-ThemeData buildTheme(Brightness brightness) {
-  final c = brightness == Brightness.dark ? EwColors.dark : EwColors.light;
+/// [colors]: other than the app's own, for a drawn page.
+ThemeData buildTheme(Brightness brightness, {EwColors? colors}) {
+  final c = colors ?? (brightness == Brightness.dark ? EwColors.dark : EwColors.light);
   final scheme = ColorScheme(
     brightness: brightness,
     primary: c.good,

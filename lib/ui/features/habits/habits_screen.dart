@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/format.dart';
@@ -11,6 +12,7 @@ import '../../core/theme.dart';
 import '../../core/widgets/celebrate.dart';
 import '../../core/widgets/common.dart';
 import '../focus/scene_tools.dart';
+import '../play/game_scene.dart';
 import '../today/sky_scene.dart';
 import 'garden_scene.dart';
 import 'habit_detail.dart';
@@ -18,83 +20,207 @@ import 'habit_editor.dart';
 import 'habits_view_model.dart';
 import 'pause_sheet.dart';
 
-/// The garden on top (garden_scene.dart), then the list. One tap anywhere on a habit ticks today.
-/// Long-press edits (and pauses).
-/// Flat ruled rows instead of cards; the 7-day strip reads like a calendar line. Under it, this
-/// week's ring and how many times it was ever done. A paused habit is faded with Resume.
+/// One garden (garden_scene.dart): the sky and the fence, then a strip of lawn per habit with its
+/// plant on the left. One tap on a strip ticks today, a tap on the plant opens the history,
+/// a long press edits (and pauses). A paused habit is faded with Resume.
 class HabitsScreen extends StatelessWidget {
   const HabitsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final vm = context.watch<HabitsViewModel>();
-    final tipSeen = context.select<AppController, bool>((a) => a.settings.tipWhySeen);
-    final c = context.ew;
-    final week = vm.week;
+  Widget build(BuildContext context) => _Garden(
+        vm: context.watch<HabitsViewModel>(),
+        tipSeen: context.select<AppController, bool>((a) => a.settings.tipWhySeen),
+      );
+}
 
-    return ScenePage(
-      scene: HabitGarden(
-        habits: vm.habits,
-        today: vm.app.today,
-        page: c.bg,
-        onPlant: (h) => showHabitDetail(context, h, vm.app.today),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 8, 4),
-          child: Row(
-            children: [
-              Expanded(child: Text('Habits', style: skyText(28, 720, height: 1.1))),
-              TextButton.icon(
-                style: TextButton.styleFrom(backgroundColor: const Color(0x66130E22)), // dark glass on the sky
-                onPressed: () => showHabitEditor(context),
-                icon: const Icon(Icons.add_rounded, size: 20),
-                label: const Text('New'),
+class _Garden extends StatefulWidget {
+  const _Garden({required this.vm, required this.tipSeen});
+
+  final HabitsViewModel vm;
+  final bool tipSeen;
+
+  @override
+  State<_Garden> createState() => _GardenState();
+}
+
+class _GardenState extends State<_Garden> with GameLoop<_Garden> {
+  static final _day = buildTheme(Brightness.light, colors: dayLawn);
+  static final _night = buildTheme(Brightness.dark, colors: nightLawn);
+
+  final _stage = GardenStage();
+  final _light = ValueNotifier<SkyLight>(SkyLight.now());
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Off while another tab or page is open.
+    if (TickerMode.valuesOf(context).enabled) {
+      _grow();
+    } else {
+      rest();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_Garden old) {
+    super.didUpdateWidget(old);
+    _grow();
+  }
+
+  /// To the newest streaks and ticks. The stage knows them at once, the moving starts after this
+  /// frame: with animations off it ends right away, and nothing may change during a build.
+  void _grow() {
+    _stage.set(widget.vm.habits, widget.vm.app.today);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && TickerMode.valuesOf(context).enabled) wake();
+    });
+  }
+
+  @override
+  bool step(double dt) {
+    _light.value = SkyLight.now();
+    return _stage.step(dt);
+  }
+
+  @override
+  void dispose() {
+    _light.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<SkyLight>(
+        valueListenable: _light,
+        // The page's own context for sheets and dialogs: they keep the app's colours.
+        builder: (_, light, _) => _page(context, light),
+      );
+
+  Widget _page(BuildContext page, SkyLight light) {
+    final vm = widget.vm;
+    final habits = vm.habits;
+    final today = vm.app.today;
+    final bright = brightLawn(light);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: (bright ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light).copyWith(statusBarColor: Colors.transparent),
+      child: Theme(
+        data: bright ? _day : _night,
+        child: ScenePage(
+          ground: CustomPaint(painter: LawnPainter(light: light, index: habits.isEmpty ? 0 : habits.length + 1)),
+          scene: GardenSky(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(child: Text('Habits', style: skyText(28, 720, height: 1.1))),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(backgroundColor: const Color(0x66130E22)), // dark glass on the sky
+                    onPressed: () => showHabitEditor(page),
+                    icon: const Icon(Icons.add_rounded, size: 20),
+                    label: const Text('New'),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
+          children: [
+            _Lawn(
+              light: light,
+              index: 0,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (vm.loaded && vm.dueToday > 0)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                      child: _DayTally(done: vm.doneToday, total: vm.dueToday),
+                    ),
+                  if (vm.loaded && !widget.tipSeen && habits.any((s) => s.habit.why == null))
+                    _WhyTip(onDone: () => vm.app.remember({SettingsKeys.tipWhySeen: '1'})),
+                  if (vm.loaded && habits.isEmpty) const _EmptyGarden(),
+                ],
+              ),
+            ),
+            for (final (i, h) in habits.indexed)
+              // The plants are in the stage: they were put there with the same habits.
+              _HabitStrip(
+                key: ValueKey('habit-${h.habit.id}'),
+                status: h,
+                index: i + 1,
+                today: today,
+                week: vm.week,
+                light: light,
+                plant: PlantPainter(
+                  plant: _stage.plants[i],
+                  index: i,
+                  light: _light,
+                  time: () => time,
+                  repaint: Listenable.merge([frame, _light]),
+                ),
+                onTap: () => vm.toggle(h),
+                onMinus: () => vm.decrement(h),
+                onDetail: () => showHabitDetail(page, h, today),
+                onEdit: () => showHabitEditor(page, habit: h.habit, streak: h.streak),
+                onResume: (pause) => showResumeDialog(page, h.habit, pause),
+              ),
+            if (vm.loaded && habits.isNotEmpty) _Hint(light: light, index: habits.length + 1),
+          ],
         ),
       ),
-      children: [
-        if (vm.loaded && vm.dueToday > 0)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: _DayTally(done: vm.doneToday, total: vm.dueToday),
-          ),
-        if (vm.loaded && !tipSeen && vm.habits.any((s) => s.habit.why == null))
-          _WhyTip(onDone: () => vm.app.remember({SettingsKeys.tipWhySeen: '1'})),
-        if (vm.loaded && vm.habits.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-            child: Text(
-              'No habits yet. Start with one small one.',
-              style: context.type.bodyLarge?.copyWith(color: c.muted),
-            ),
-          ),
-        for (var i = 0; i < vm.habits.length; i++) ...[
-          if (i > 0) Divider(indent: 82, endIndent: 20, color: c.surfaceHigh),
-          FadeSlideIn(
-            key: ValueKey('habit-${vm.habits[i].habit.id}'),
-            index: i,
-            child: _HabitRow(
-              status: vm.habits[i],
-              today: vm.app.today,
-              week: week,
-              onTap: () => vm.toggle(vm.habits[i]),
-              onMinus: () => vm.decrement(vm.habits[i]),
-              onDetail: () => showHabitDetail(context, vm.habits[i], vm.app.today),
-            ),
-          ),
-        ],
-        if (vm.loaded && vm.habits.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-            child: Text(
-              'Tap to tick today (or add one). Tap the streak for history. Long-press to edit or pause.',
-              style: context.type.bodySmall,
-            ),
-          ),
-      ],
     );
   }
+}
+
+/// A strip of lawn under [child].
+class _Lawn extends StatelessWidget {
+  const _Lawn({required this.light, required this.index, this.tag, required this.child});
+
+  final SkyLight light;
+  final int index;
+  final (IconData, int)? tag;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(child: CustomPaint(painter: LawnPainter(light: light, index: index, tag: tag))),
+          ),
+          child,
+        ],
+      );
+}
+
+class _Hint extends StatelessWidget {
+  const _Hint({required this.light, required this.index});
+
+  final SkyLight light;
+  final int index;
+
+  @override
+  Widget build(BuildContext context) => _Lawn(
+        light: light,
+        index: index,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
+          child: Text(
+            'Tap to tick today (or add one). Tap the plant for history. Long-press to edit or pause.',
+            style: context.type.bodySmall,
+          ),
+        ),
+      );
+}
+
+class _EmptyGarden extends StatelessWidget {
+  const _EmptyGarden();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+        child: Text(
+          'No habits yet. Start with one small one: every habit grows a plant here.',
+          style: context.type.bodyLarge,
+        ),
+      );
 }
 
 /// One-time tip for habits made before "why" existed.
@@ -109,7 +235,7 @@ class _WhyTip extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-      decoration: BoxDecoration(color: c.surfaceHigh, borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(color: c.surface, borderRadius: BorderRadius.circular(18)),
       child: Row(
         children: [
           Icon(Icons.favorite_border_rounded, color: c.warn),
@@ -172,117 +298,181 @@ class _DayTally extends StatelessWidget {
   }
 }
 
-class _HabitRow extends StatelessWidget {
-  const _HabitRow({
+/// One habit: its plant on the left (tap: history), what there is to know, and today's tick.
+class _HabitStrip extends StatelessWidget {
+  const _HabitStrip({
+    super.key,
     required this.status,
+    required this.index,
     required this.today,
     required this.week,
+    required this.light,
+    required this.plant,
     required this.onTap,
     required this.onMinus,
     required this.onDetail,
+    required this.onEdit,
+    required this.onResume,
   });
 
   final HabitStatus status;
+
+  /// Strips counted from the fence.
+  final int index;
   final String today;
   final List<String> week;
+  final SkyLight light;
+  final CustomPainter plant;
   final VoidCallback onTap;
   final VoidCallback onMinus;
   final VoidCallback onDetail;
+  final VoidCallback onEdit;
+  final void Function(HabitPause pause) onResume;
 
   @override
   Widget build(BuildContext context) {
     final c = context.ew;
     final done = status.doneToday;
     final h = status.habit;
-    // Rest day or paused: faded and can't be ticked; long-press and the streak still work.
+    // Rest day or paused: faded and can't be ticked; long-press and the plant still work.
     final resting = !status.dueToday;
     final pause = h.pausedOn(today);
     final coming = pause == null ? h.openPause(today) : null; // starts on a later day
 
-    return InkWell(
-      onTap: resting ? null : onTap,
-      onLongPress: () => showHabitEditor(context, habit: h, streak: status.streak),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 8, 14),
-        child: Row(
-          children: [
-            Opacity(opacity: resting ? 0.45 : 1, child: _TickBox(habit: h, done: done, count: status.count)),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    h.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.type.titleMedium?.copyWith(color: done || resting ? c.muted : c.text),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final spot = PlantSpot(box.maxWidth);
+        return _Lawn(
+          light: light,
+          index: index,
+          tag: (habitIcon(h.icon), status.streak),
+          child: Stack(
+            children: [
+              Positioned.fill(child: ExcludeSemantics(child: RepaintBoundary(child: CustomPaint(painter: plant)))),
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: resting ? null : onTap,
+                  onLongPress: onEdit,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: spot.height, minWidth: box.maxWidth),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(spot.wide + 4, 18, 8, 12),
+                      child: FadeSlideIn(index: index, child: _words(context, c, done, resting, pause, coming)),
+                    ),
                   ),
-                  if (h.why != null)
-                    Text(
-                      h.why!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.type.bodySmall?.copyWith(fontStyle: FontStyle.italic, color: c.muted),
-                    ),
-                  if (pause != null)
-                    _PausedLine(habit: h, pause: pause, today: today)
-                  else if (resting) ...[
-                    const SizedBox(height: 2),
-                    Text('Rest day · ${formatWeekdays(h.days)}', style: context.type.bodySmall),
-                  ] else if (h.multi) ...[
-                    const SizedBox(height: 6),
-                    _CountLine(count: status.count, target: h.target, onMinus: onMinus),
-                  ],
-                  if (coming != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      'Pauses from ${formatDayKey(coming.from, today, inline: true)}',
-                      style: context.type.bodySmall?.copyWith(color: c.warn),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  _WeekStrip(week: week, last7: status.last7, due7: status.due7),
-                  if (status.weekDue > 0 || status.totalDone > 0) ...[
-                    const SizedBox(height: 6),
-                    _Progress(status: status),
-                  ],
-                  if (h.reminderTime != null) ...[
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Icon(Icons.notifications_none_rounded, size: 14, color: c.muted),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            habitReminderText(h),
-                            style: context.type.bodySmall,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
-            _Streak(days: status.streak, best: status.bestStreak, paused: pause != null, onTap: onDetail),
-          ],
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: spot.wide,
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  label: '${status.streak} day streak${pause != null ? ', paused' : ''}, '
+                      'best ${status.bestStreak}. Show history.',
+                  child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onDetail, onLongPress: onEdit),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _words(BuildContext context, EwColors c, bool done, bool resting, HabitPause? pause, HabitPause? coming) {
+    final h = status.habit;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                h.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.type.titleMedium?.copyWith(color: done || resting ? c.muted : c.text),
+              ),
+              if (h.why != null)
+                Text(
+                  h.why!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.type.bodySmall?.copyWith(fontStyle: FontStyle.italic, color: c.muted),
+                ),
+              if (pause != null)
+                _PausedLine(pause: pause, today: today, onResume: () => onResume(pause))
+              else if (resting) ...[
+                const SizedBox(height: 2),
+                Text('Rest day · ${formatWeekdays(h.days)}', style: context.type.bodySmall),
+              ] else if (h.multi) ...[
+                const SizedBox(height: 6),
+                _CountLine(count: status.count, target: h.target, onMinus: onMinus),
+              ],
+              if (coming != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Pauses from ${formatDayKey(coming.from, today, inline: true)}',
+                  style: context.type.bodySmall?.copyWith(color: c.warn),
+                ),
+              ],
+              const SizedBox(height: 8),
+              _WeekStrip(week: week, last7: status.last7, due7: status.due7),
+              if (status.weekDue > 0 || status.totalDone > 0) ...[
+                const SizedBox(height: 6),
+                _Progress(status: status),
+              ],
+              if (h.reminderTime != null) ...[
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Icon(Icons.notifications_none_rounded, size: 14, color: c.muted),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        habitReminderText(h),
+                        style: context.type.bodySmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
         ),
-      ),
+        const SizedBox(width: 4),
+        SizedBox(
+          width: 58,
+          child: Column(
+            children: [
+              Opacity(opacity: resting ? 0.45 : 1, child: _TickBox(habit: h, done: done, count: status.count)),
+              const SizedBox(height: 4),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('best ${status.bestStreak}', style: context.type.labelSmall),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
 /// "Paused till Thu 18 Dec" (or "until you resume") with Resume.
 class _PausedLine extends StatelessWidget {
-  const _PausedLine({required this.habit, required this.pause, required this.today});
+  const _PausedLine({required this.pause, required this.today, required this.onResume});
 
-  final Habit habit;
   final HabitPause pause;
   final String today;
+  final VoidCallback onResume;
 
   @override
   Widget build(BuildContext context) {
@@ -309,7 +499,7 @@ class _PausedLine extends StatelessWidget {
             visualDensity: VisualDensity.compact,
             padding: const EdgeInsets.symmetric(horizontal: 8),
           ),
-          onPressed: () => showResumeDialog(context, habit, pause),
+          onPressed: onResume,
           child: const Text('Resume'),
         ),
       ],
@@ -389,7 +579,8 @@ class _TickBox extends StatelessWidget {
           height: 46,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: done ? c.good : c.surfaceHigh, width: 1.5),
+            color: c.surface.withValues(alpha: 0.5),
+            border: Border.all(color: done ? c.good : c.muted, width: 1.5),
           ),
           child: Stack(
             fit: StackFit.expand,
@@ -435,11 +626,13 @@ class _CountLine extends StatelessWidget {
     final c = context.ew;
     return Row(
       children: [
-        Text.rich(
-          TextSpan(
-            text: '$count',
-            style: ewText(14, 740, color: count >= target ? c.good : c.text),
-            children: [TextSpan(text: ' of $target today', style: context.type.bodySmall)],
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              text: '$count',
+              style: ewText(14, 740, color: count >= target ? c.good : c.text),
+              children: [TextSpan(text: ' of $target today', style: context.type.bodySmall)],
+            ),
           ),
         ),
         const SizedBox(width: 6),
@@ -472,87 +665,38 @@ class _WeekStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.ew;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < 7; i++) ...[
-          if (i > 0) const SizedBox(width: 4),
-          Column(
-            children: [
-              SizedBox(
-                height: 7,
-                child: Center(
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    width: 20,
-                    height: last7[i] || due7[i] ? 7 : 2,
-                    decoration: BoxDecoration(
-                      color: last7[i] ? c.good : c.surfaceHigh,
-                      borderRadius: BorderRadius.circular(2),
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < 7; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Column(
+              children: [
+                SizedBox(
+                  height: 7,
+                  child: Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 20,
+                      height: last7[i] || due7[i] ? 7 : 2,
+                      decoration: BoxDecoration(
+                        color: last7[i] ? c.good : c.surfaceHigh,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                weekdayShort[LogicalDay.parse(week[i]).weekday - 1].substring(0, 1),
-                style: ewText(10, i == 6 ? 700 : 500, color: i == 6 ? c.text : c.muted),
-              ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// Streak with a flame (haldi from 3 days) and the best streak under it ("paused" while
-/// paused: the number holds). Tap for history.
-class _Streak extends StatelessWidget {
-  const _Streak({required this.days, required this.best, required this.paused, required this.onTap});
-
-  final int days;
-  final int best;
-  final bool paused;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ew;
-    final hot = days >= 3;
-    return Semantics(
-      button: true,
-      label: '$days day streak${paused ? ', paused' : ''}, best $best. Show history.',
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.local_fire_department_rounded,
-                      size: 16,
-                      color: days > 0 ? (hot ? c.warn : c.muted) : c.surfaceHigh,
-                    ),
-                    const SizedBox(width: 2),
-                    RollingNumber(value: days, style: ewText(24, 800, width: 78, height: 1, color: hot ? c.warn : c.text)),
-                  ],
+                const SizedBox(height: 3),
+                Text(
+                  weekdayShort[LogicalDay.parse(week[i]).weekday - 1].substring(0, 1),
+                  style: ewText(10, i == 6 ? 700 : 500, color: i == 6 ? c.text : c.muted),
                 ),
-                const SizedBox(height: 2),
-                Text(paused ? 'paused' : 'best $best', style: context.type.labelSmall),
               ],
             ),
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }
