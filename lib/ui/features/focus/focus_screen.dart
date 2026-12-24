@@ -471,7 +471,7 @@ class _HoldButton extends StatefulWidget {
 }
 
 class _HoldButtonState extends State<_HoldButton> with SingleTickerProviderStateMixin {
-  late final _fill = AnimationController(
+  late final AnimationController _fill = AnimationController(
     vsync: this,
     // Not shortened when the phone has animations off: the wait is the point.
     animationBehavior: AnimationBehavior.preserve,
