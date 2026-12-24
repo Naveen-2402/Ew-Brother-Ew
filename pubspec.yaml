@@ -31,6 +31,16 @@ flutter:
     - shaders/frozen_lake.frag
     - shaders/ice_light.frag
     - shaders/ice_piece.frag
+    - shaders/twin_garden.frag
+    - shaders/twin_light.frag
+    - shaders/twin_piece.frag
+    - shaders/forge_room.frag
+    - shaders/forge_fire.frag
+    - shaders/ingot.frag
+    - shaders/town_ground.frag
+    - shaders/tower.frag
+    - shaders/village_map.frag
+    - shaders/village_place.frag
   fonts:
     - family: Bricolage
       fonts:

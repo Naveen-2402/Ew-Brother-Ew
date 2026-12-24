@@ -1,4 +1,4 @@
-import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,11 +8,15 @@ import '../../../data/games_repository.dart';
 import '../../../domain/puzzles/progress.dart';
 import '../../../domain/puzzles/towers.dart';
 import '../../core/theme.dart';
+import '../focus/scene_tools.dart';
+import 'game_scene.dart';
 import 'puzzle_common.dart';
+import 'town_scene.dart';
 
 /// Towers: fill the grid so every row and column has each height once, and the edge numbers
 /// match how many towers you can see from there. Tap a cell, then a number. Notes mode puts
-/// small pencil marks instead. Endless levels from domain/puzzles/towers.dart.
+/// small pencil marks instead. The picture is in town_scene.dart. Endless levels from
+/// domain/puzzles/towers.dart.
 class TowersScreen extends StatefulWidget {
   const TowersScreen({super.key});
 
@@ -20,8 +24,15 @@ class TowersScreen extends StatefulWidget {
   State<TowersScreen> createState() => _TowersScreenState();
 }
 
-class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersScreen> {
+class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersScreen>, GameLoop<TowersScreen> {
   TowersPuzzle? _p;
+
+  /// The last level loaded: its town stays on screen while the next one is made.
+  TowersPuzzle? _drawn;
+  TownStage? _stage;
+  bool _ready = false; // shaders loaded, or known not to run here
+  ui.FragmentShader? _ground;
+  ui.FragmentShader? _tower;
   List<int> _grid = const [];
   List<int> _notes = const []; // bit v set = pencil mark v
   final _history = <(List<int>, List<int>)>[];
@@ -29,6 +40,9 @@ class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersSc
   bool _notesMode = false;
   int _hints = 0;
   bool _won = false;
+
+  /// The win has had its moment: show the card.
+  bool _card = false;
   int _wonStars = 0;
 
   @override
@@ -47,6 +61,53 @@ class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersSc
       ];
 
   @override
+  void initState() {
+    super.initState();
+    _loadShaders();
+  }
+
+  Future<void> _loadShaders() async {
+    final ground = await loadShader('shaders/town_ground.frag');
+    final tower = await loadShader('shaders/tower.frag');
+    if (!mounted) {
+      ground?.dispose();
+      tower?.dispose();
+      return;
+    }
+    setState(() {
+      _ready = true;
+      _ground = ground;
+      _tower = tower;
+    });
+  }
+
+  @override
+  void dispose() {
+    _ground?.dispose();
+    _tower?.dispose();
+    super.dispose();
+  }
+
+  @override
+  bool step(double dt) {
+    final stage = _stage;
+    if (stage == null) return false;
+    final moving = stage.step(dt);
+    if (_won && !_card && (stage.won ?? 0) > 2.0) setState(() => _card = true);
+    return moving;
+  }
+
+  /// Tells the picture what stands where, what's selected and what clashes, and moves it.
+  void _show() {
+    final p = _p;
+    if (p == null) return;
+    _stage!
+      ..selected = _selected
+      ..clashes = _clashes(p);
+    wake();
+  }
+
+  @override
   Future<void> loadLevel(int next) async {
     setState(() {
       _p = null;
@@ -56,15 +117,24 @@ class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersSc
     final p = await compute(TowersGenerator.generate, next);
     if (!mounted || next != level) return;
     setState(() {
-      _p = p;
+      _p = _drawn = p;
+      _stage = TownStage(p.n)..set(p.givens, atOnce: true);
       _grid = List.of(p.givens);
       _notes = List<int>.filled(p.n * p.n, 0);
       _history.clear();
       _selected = null;
       _notesMode = false;
       _hints = 0;
-      _won = false;
+      _won = _card = false;
     });
+    _show();
+  }
+
+  void _select(int i) {
+    if (_won || _p == null) return;
+    HapticFeedback.selectionClick();
+    setState(() => _selected = _selected == i ? null : i);
+    _show();
   }
 
   void _remember() => _history.add((List.of(_grid), List.of(_notes)));
@@ -83,7 +153,16 @@ class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersSc
         if (_grid[i] != 0) _clearNotes(p, i, v);
       }
     });
+    if (!_notesMode) _built(i);
     _checkWin(p);
+  }
+
+  /// Lot [i] changed: the building rises, or is gone. Taller ones land deeper.
+  void _built(int i) {
+    final v = _grid[i];
+    gameSound(context, v == 0 ? 'thud' : 'place', rate: v == 0 ? 1.2 : 1.28 - 0.08 * v);
+    _stage!.set(_grid);
+    _show();
   }
 
   /// A placed height can't be a pencil mark anywhere else in its row or column.
@@ -106,6 +185,7 @@ class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersSc
       _grid[i] = 0;
       _notes[i] = 0;
     });
+    _built(i);
   }
 
   void _checkWin(TowersPuzzle p) {
@@ -113,12 +193,15 @@ class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersSc
       if (_grid[i] != p.solution[i]) return;
     }
     HapticFeedback.mediumImpact();
+    gameSound(context, 'win');
     final stars = hintStars(_hints);
     setState(() {
       _won = true;
       _wonStars = stars;
       _selected = null;
     });
+    _stage!.celebrate();
+    _show();
     saveStars(p.level, stars);
   }
 
@@ -129,6 +212,8 @@ class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersSc
       _grid = g;
       _notes = n;
     });
+    _stage!.set(_grid);
+    _show();
   }
 
   void _restart() {
@@ -138,8 +223,10 @@ class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersSc
       _grid = List.of(p.givens);
       _notes = List<int>.filled(p.n * p.n, 0);
       _history.clear();
-      _won = false;
+      _won = _card = false;
     });
+    _stage!.set(_grid);
+    _show();
   }
 
   /// Fills the selected cell if it's empty or wrong, otherwise the first such cell.
@@ -167,6 +254,7 @@ class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersSc
       _clearNotes(p, t, p.solution[t]);
       _selected = t;
     });
+    _built(t);
     _checkWin(p);
   }
 
@@ -219,178 +307,114 @@ class _TowersScreenState extends State<TowersScreen> with EndlessPuzzle<TowersSc
 
   @override
   Widget build(BuildContext context) {
-    final c = context.ew;
-    final p = _p;
-    final tip = p == null ? null : _tip(c);
+    final p = _drawn;
     return Scaffold(
-      appBar: puzzleAppBar(),
-      body: SafeArea(
-        top: false,
-        child: p == null
-            ? const Center(child: CircularProgressIndicator())
-            : Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: Column(
-                  children: [
-                    PuzzleStatus(level: level, best: progress.starsFor(level), hints: _hints),
-                    const SizedBox(height: 10),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      child: tip == null
-                          ? const SizedBox(width: double.infinity)
-                          : Padding(padding: const EdgeInsets.only(bottom: 10), child: tip),
-                    ),
-                    Expanded(child: Center(child: _board(p, c))),
-                    const SizedBox(height: 12),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 250),
-                      child: _won
-                          ? WinCard(
-                              key: const ValueKey('won'),
-                              stars: _wonStars,
-                              text: hintWinText(_hints),
-                              onNext: () => loadLevel(level + 1),
-                              onReplay: () {
-                                setState(() => _hints = 0);
-                                _restart();
-                              },
-                            )
-                          : Column(
-                              key: const ValueKey('play'),
-                              children: [
-                                _pad(p, c),
-                                const SizedBox(height: 10),
-                                PuzzleControls(
-                                  onUndo: _history.isEmpty ? null : _undo,
-                                  onRestart: _history.isEmpty ? null : _restart,
-                                  onHint: _hint,
-                                ),
-                              ],
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-      ),
+      extendBodyBehindAppBar: true,
+      appBar: puzzleAppBar(clear: true),
+      body: p == null || !_ready
+          ? const Center(child: CircularProgressIndicator())
+          : SceneFit(builder: (size, padding) => _scene(p, size, padding)),
     );
   }
 
-  Widget _board(TowersPuzzle p, EwColors c) {
+  Widget _scene(TowersPuzzle p, Size size, EdgeInsets padding) {
+    final c = context.ew;
     final n = p.n;
-    final clash = _clashes(p);
-    return LayoutBuilder(
-      builder: (context, box) {
-        // n cells plus a clue strip on each side.
-        // Each cell is drawn at cell * 0.92 with a 0.04 gap on every side.
-        final cell = min(box.maxWidth, box.maxHeight) / (n + 2);
-        final sel = _selected;
-        Widget clue(int index) {
-          final v = p.clues[index];
-          final ok = _clueState(p, index);
-          return SizedBox(
-            width: cell,
-            height: cell,
-            child: Center(
-              child: v == 0
-                  ? null
-                  : Text(
-                      '$v',
-                      style: ewText(cell * 0.42, 760, color: ok == null ? c.muted : (ok ? c.good : c.bad)),
-                    ),
-            ),
-          );
-        }
-
-        Widget square(int i) {
-          final v = _grid[i];
-          final given = p.givens[i] != 0;
-          final isSel = sel == i;
-          final inLine = sel != null && (sel ~/ n == i ~/ n || sel % n == i % n);
-          final bad = clash.contains(i);
-          final fill = v == 0
-              ? (inLine ? c.surfaceHigh : c.surface)
-              : Color.lerp(c.surface, c.shorts, 0.12 + 0.5 * v / n)!; // taller = deeper
-          return GestureDetector(
-            onTap: _won
-                ? null
-                : () {
-                    HapticFeedback.selectionClick();
-                    setState(() => _selected = isSel ? null : i);
-                  },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              width: cell * 0.92,
-              height: cell * 0.92,
-              decoration: BoxDecoration(
-                color: fill,
-                borderRadius: BorderRadius.circular(cell * 0.18),
+    final l = TownLayout(size: size, padding: padding, n: n);
+    const sides = ['from the top, column', 'from the right, row', 'from the bottom, column', 'from the left, row'];
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: StillPicture(
+            painter: TownGroundPainter(layout: l, ground: _ground),
+            id: (n, l.lots),
+            color: const Color(0xFF12162A),
+          ),
+        ),
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: TownPainter(
+                stage: _stage!,
+                layout: l,
+                clues: p.clues,
+                clueState: [for (var i = 0; i < p.clues.length; i++) _clueState(p, i)],
+                givens: p.givens,
+                notes: _notes,
+                tower: _tower,
+                time: () => time,
+                repaint: frame,
               ),
-              // Drawn on top, so the border never takes room from the number or pencil marks.
-              foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(cell * 0.18),
-                border: Border.all(
-                  color: isSel ? c.warn : (bad ? c.bad : Colors.transparent),
-                  width: isSel || bad ? 2.5 : 0,
-                ),
-              ),
-              child: v != 0
-                  ? Center(
-                      child: Text(
-                        '$v',
-                        // Given cells in heavy type, yours in regular.
-                        style: ewText(cell * 0.44, given ? 840 : 560, color: bad ? c.bad : c.text),
-                      ),
-                    )
-                  : _notesView(_notes[i], n, cell, c),
             ),
-          );
-        }
-
-        final size = cell * (n + 2);
-        return SizedBox(
-          width: size,
-          height: size,
+          ),
+        ),
+        // The signs are painted: these are for screen readers.
+        for (var i = 0; i < p.clues.length; i++)
+          if (p.clues[i] != 0)
+            Positioned.fromRect(
+              rect: Rect.fromCircle(center: l.sign(i), radius: l.cell * 0.3),
+              child: Semantics(label: '${p.clues[i]} seen ${sides[i ~/ n]} ${i % n + 1}'),
+            ),
+        // Front rows last: a tall building is touched before the lot behind it.
+        for (var i = 0; i < n * n; i++)
+          Positioned.fromRect(
+            rect: l.touch(i, _grid[i]),
+            child: Semantics(
+              button: true,
+              selected: _selected == i,
+              label: 'Row ${i ~/ n + 1}, column ${i % n + 1}: ${_grid[i] == 0 ? 'empty' : _grid[i]}',
+              child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _select(i)),
+            ),
+          ),
+        Positioned(
+          left: 16,
+          right: 16,
+          top: padding.top + 4,
           child: Column(
             children: [
-              Row(children: [SizedBox(width: cell), for (var k = 0; k < n; k++) clue(k), SizedBox(width: cell)]),
-              for (var r = 0; r < n; r++)
-                Row(
-                  children: [
-                    clue(3 * n + r),
-                    for (var k = 0; k < n; k++)
-                      Padding(padding: EdgeInsets.all(cell * 0.04), child: square(r * n + k)),
-                    clue(n + r),
-                  ],
-                ),
-              Row(children: [SizedBox(width: cell), for (var k = 0; k < n; k++) clue(2 * n + k), SizedBox(width: cell)]),
+              PuzzleStatus(level: level, best: progress.starsFor(level), hints: _hints),
+              const SizedBox(height: 8),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                child: _tip(c) ?? const SizedBox(width: double.infinity),
+              ),
             ],
           ),
-        );
-      },
-    );
-  }
-
-  /// Pencil marks in a small grid inside the cell.
-  Widget? _notesView(int mask, int n, double cell, EwColors c) {
-    if (mask == 0) return null;
-    final per = n <= 4 ? 2 : 3;
-    return Padding(
-      padding: EdgeInsets.all(cell * 0.06), // fits inside the 0.92 cell: 0.12 + 0.78
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        children: [
-          for (var v = 1; v <= n; v++)
-            SizedBox(
-              width: (cell * 0.78) / per,
-              height: (cell * 0.78) / per,
-              child: Center(
-                child: (mask & (1 << v)) == 0
-                    ? null
-                    : Text('$v', style: ewText(cell * 0.2, 600, color: c.muted, height: 1)),
-              ),
-            ),
-        ],
-      ),
+        ),
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: padding.bottom + 12,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            child: _card
+                ? WinCard(
+                    key: const ValueKey('won'),
+                    stars: _wonStars,
+                    text: hintWinText(_hints),
+                    onNext: () {
+                      if (_p != null) loadLevel(level + 1); // not twice while it loads
+                    },
+                    onReplay: () {
+                      setState(() => _hints = 0);
+                      _restart();
+                    },
+                  )
+                : Column(
+                    key: const ValueKey('play'),
+                    children: [
+                      _pad(p, c),
+                      const SizedBox(height: 10),
+                      PuzzleControls(
+                        onUndo: _history.isEmpty || _won ? null : _undo,
+                        onRestart: _history.isEmpty || _won ? null : _restart,
+                        onHint: _won ? null : _hint,
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ],
     );
   }
 

@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,11 +8,14 @@ import '../../../data/games_repository.dart';
 import '../../../domain/puzzles/make_number.dart';
 import '../../../domain/puzzles/progress.dart';
 import '../../core/theme.dart';
+import '../focus/scene_tools.dart';
+import 'forge_scene.dart';
+import 'game_scene.dart';
 import 'puzzle_common.dart';
 
 /// Make the Number: tap a number, an operation, then another number; the two merge into the
-/// result. Use every number to land exactly on the target. Endless levels from
-/// domain/puzzles/make_number.dart.
+/// result. Use every number to land exactly on the target. The picture is in forge_scene.dart.
+/// Endless levels from domain/puzzles/make_number.dart.
 class MakeNumberScreen extends StatefulWidget {
   const MakeNumberScreen({super.key});
 
@@ -18,11 +23,19 @@ class MakeNumberScreen extends StatefulWidget {
   State<MakeNumberScreen> createState() => _MakeNumberScreenState();
 }
 
-/// A number on the table. [id] keeps a tile's identity while others merge away.
-typedef _Tile = ({int id, int value});
+/// A number on the racks. [id] keeps a tile's identity while others merge away; [slot] is its place.
+typedef _Tile = ({int id, int slot, int value});
 
-class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<MakeNumberScreen> {
+class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<MakeNumberScreen>, GameLoop<MakeNumberScreen> {
   MakeNumberLevel? _lv;
+
+  /// The last level loaded: its ingots stay on screen while the next one is made.
+  MakeNumberLevel? _drawn;
+  final _stage = ForgeStage();
+  bool _ready = false; // shaders loaded, or known not to run here
+  ui.FragmentShader? _room;
+  ui.FragmentShader? _fire;
+  ui.FragmentShader? _ingot;
   List<_Tile> _tiles = const [];
   final _history = <(List<_Tile>, List<MakeStep>)>[];
   List<MakeStep> _steps = const [];
@@ -33,6 +46,9 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
   MakeStep? _hint;
   String? _error;
   bool _won = false;
+
+  /// The win has had its moment: show the card.
+  bool _card = false;
   int _wonStars = 0;
 
   @override
@@ -51,6 +67,54 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
       ];
 
   @override
+  void initState() {
+    super.initState();
+    _loadShaders();
+  }
+
+  Future<void> _loadShaders() async {
+    final room = await loadShader('shaders/forge_room.frag');
+    final fire = await loadShader('shaders/forge_fire.frag');
+    final ingot = await loadShader('shaders/ingot.frag');
+    if (!mounted) {
+      for (final s in [room, fire, ingot]) {
+        s?.dispose();
+      }
+      return;
+    }
+    setState(() {
+      _ready = true;
+      _room = room;
+      _fire = fire;
+      _ingot = ingot;
+    });
+  }
+
+  @override
+  void dispose() {
+    _room?.dispose();
+    _fire?.dispose();
+    _ingot?.dispose();
+    super.dispose();
+  }
+
+  @override
+  bool step(double dt) {
+    final moving = _stage.step(dt);
+    if (_won && !_card && (_stage.won ?? 0) > 0.9) setState(() => _card = true);
+    return moving;
+  }
+
+  /// Tells the picture what's chosen and hinted, and moves it.
+  void _show() {
+    final h = _hint;
+    _stage
+      ..picked = _first
+      ..hinted = h == null ? const {} : {h.a, h.b};
+    wake();
+  }
+
+  @override
   Future<void> loadLevel(int next) async {
     setState(() {
       _lv = null;
@@ -58,10 +122,9 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
     });
     final lv = await compute(MakeNumberGenerator.generate, next);
     if (!mounted || next != level) return;
-    _nextId = 0;
     setState(() {
-      _lv = lv;
-      _tiles = [for (final v in lv.numbers) (id: _nextId++, value: v)];
+      _lv = _drawn = lv;
+      _tiles = _start(lv);
       _steps = const [];
       _history.clear();
       _first = null;
@@ -69,12 +132,17 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
       _hints = 0;
       _hint = null;
       _error = null;
-      _won = false;
+      _won = _card = false;
     });
+    _stage.set(_tiles);
+    _show();
   }
 
+  List<_Tile> _start(MakeNumberLevel lv) =>
+      [for (var i = 0; i < lv.numbers.length; i++) (id: _nextId++, slot: i, value: lv.numbers[i])];
+
   void _tapTile(_Tile t) {
-    if (_won) return;
+    if (_won || _lv == null) return;
     HapticFeedback.selectionClick();
     final first = _first;
     final op = _op;
@@ -84,16 +152,19 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
         _first = first == t.id ? null : t.id;
         _op = null;
       });
+      _show();
       return;
     }
     if (op == null) {
       setState(() => _first = t.id); // switch to this number
+      _show();
       return;
     }
     final a = _tiles.firstWhere((x) => x.id == first);
     final r = op.apply(a.value, t.value);
     if (r == null) {
       HapticFeedback.heavyImpact();
+      gameSound(context, 'no');
       setState(() {
         _error = '${a.value} ${op.symbol} ${t.value} isn\'t allowed: results must be whole numbers above 0.';
         _op = null;
@@ -106,11 +177,12 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
   void _combine(_Tile a, Op op, _Tile b, int r) {
     HapticFeedback.lightImpact();
     _history.add((_tiles, _steps));
+    final id = _nextId++;
     setState(() {
       // The result takes the second number's place.
       _tiles = [
         for (final x in _tiles)
-          if (x.id == b.id) (id: _nextId++, value: r) else if (x.id != a.id) x,
+          if (x.id == b.id) (id: id, slot: b.slot, value: r) else if (x.id != a.id) x,
       ];
       _steps = [..._steps, (a: a.value, op: op, b: b.value, result: r)];
       _first = null;
@@ -118,8 +190,9 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
       _hint = null;
     });
     final lv = _lv!;
-    if (_tiles.length == 1 && _tiles.first.value == lv.target) {
-      HapticFeedback.mediumImpact();
+    final made = _tiles.length == 1 && r == lv.target;
+    _stage.fuse(a.id, b.id, id: id, value: r, onHit: () => _hammer(made));
+    if (made) {
       final stars = hintStars(_hints);
       setState(() {
         _won = true;
@@ -127,6 +200,17 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
       });
       saveStars(lv.level, stars);
     }
+    _show();
+  }
+
+  /// The blow has landed. [made]: that was the target.
+  void _hammer(bool made) {
+    if (_lv == null) return; // already on the way to another level
+    HapticFeedback.mediumImpact();
+    gameSound(context, 'clang', rate: 0.9 + 0.08 * _steps.length);
+    if (!made) return;
+    gameSound(context, 'win');
+    _stage.celebrate();
   }
 
   void _undo() {
@@ -140,21 +224,25 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
       _hint = null;
       _error = null;
     });
+    _stage.set(_tiles);
+    _show();
   }
 
   void _restart() {
     final lv = _lv;
     if (lv == null) return;
     setState(() {
-      _tiles = [for (final v in lv.numbers) (id: _nextId++, value: v)];
+      _tiles = _start(lv);
       _steps = const [];
       _history.clear();
       _first = null;
       _op = null;
       _hint = null;
       _error = null;
-      _won = false;
+      _won = _card = false;
     });
+    _stage.set(_tiles);
+    _show();
   }
 
   void _showHint() {
@@ -173,10 +261,11 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
         _error = null;
       }
     });
+    _show();
   }
 
   Widget? _tip(EwColors c) {
-    final lv = _lv!;
+    final lv = _drawn!;
     if (_error != null) return PuzzleTip(text: _error!, icon: Icons.block_rounded, color: c.bad);
     final h = _hint;
     if (h != null) {
@@ -201,147 +290,120 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
 
   @override
   Widget build(BuildContext context) {
-    final c = context.ew;
-    final lv = _lv;
-    final tip = lv == null ? null : _tip(c);
+    final lv = _drawn;
     return Scaffold(
-      appBar: puzzleAppBar(),
-      body: SafeArea(
-        top: false,
-        child: lv == null
-            ? const Center(child: CircularProgressIndicator())
-            : Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: Column(
-                  children: [
-                    PuzzleStatus(level: level, best: progress.starsFor(level), hints: _hints),
-                    const SizedBox(height: 18),
-                    _target(lv, c),
-                    const SizedBox(height: 14),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      child: tip ?? const SizedBox(width: double.infinity),
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: SingleChildScrollView(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                spacing: 12,
-                                runSpacing: 12,
-                                children: [for (final t in _tiles) _tile(t, lv, c)],
-                              ),
-                              const SizedBox(height: 18),
-                              for (final s in _steps)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 4),
-                                  child: Text(
-                                    '${s.a} ${s.op.symbol} ${s.b} = ${s.result}',
-                                    style: ewText(14, 520, color: c.muted),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 250),
-                      child: _won
-                          ? WinCard(
-                              key: const ValueKey('won'),
-                              stars: _wonStars,
-                              text: hintWinText(_hints),
-                              onNext: () => loadLevel(level + 1),
-                              onReplay: () {
-                                setState(() => _hints = 0);
-                                _restart();
-                              },
-                            )
-                          : Column(
-                              key: const ValueKey('play'),
-                              children: [
-                                _ops(c),
-                                const SizedBox(height: 10),
-                                PuzzleControls(
-                                  onUndo: _history.isEmpty ? null : _undo,
-                                  onRestart: _history.isEmpty ? null : _restart,
-                                  onHint: _showHint,
-                                ),
-                              ],
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-      ),
+      extendBodyBehindAppBar: true,
+      appBar: puzzleAppBar(clear: true),
+      body: lv == null || !_ready
+          ? const Center(child: CircularProgressIndicator())
+          : SceneFit(minHeight: 660, builder: (size, padding) => _scene(lv, size, padding)),
     );
   }
 
-  Widget _target(MakeNumberLevel lv, EwColors c) {
-    final col = _won ? c.good : c.warn;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 250),
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 10),
-      decoration: BoxDecoration(color: col.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(40)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(_won ? Icons.check_circle_rounded : Icons.flag_rounded, color: col),
-          const SizedBox(width: 10),
-          Text('Make ', style: ewText(16, 520, color: c.text)),
-          Text('${lv.target}', style: ewText(30, 800, color: col, height: 1)),
-        ],
-      ),
-    );
-  }
-
-  Widget _tile(_Tile t, MakeNumberLevel lv, EwColors c) {
-    final selected = _first == t.id;
-    final h = _hint;
-    final hinted = h != null && (t.value == h.a || t.value == h.b);
-    final done = _won && t.value == lv.target;
-    final border = done ? c.good : (selected ? c.warn : (hinted ? c.warn.withValues(alpha: 0.6) : c.surfaceHigh));
-    return TweenAnimationBuilder<double>(
-      key: ValueKey(t.id),
-      tween: Tween(begin: 0.6, end: 1),
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeOutBack,
-      builder: (context, s, child) => Transform.scale(scale: s, child: child),
-      child: AnimatedSlide(
-        offset: selected ? const Offset(0, -0.08) : Offset.zero,
-        duration: const Duration(milliseconds: 160),
-        child: Material(
-          color: done ? c.good.withValues(alpha: 0.2) : c.surface,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: border, width: selected || done ? 3 : 2),
+  Widget _scene(MakeNumberLevel lv, Size size, EdgeInsets padding) {
+    final c = context.ew;
+    final l = ForgeLayout(size: size, padding: padding, count: lv.numbers.length);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: StillPicture(
+            painter: ForgeRoomPainter(layout: l, room: _room),
+            id: (lv.numbers.length, l.hearth),
+            color: const Color(0xFF1A1114),
           ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () => _tapTile(t),
-            child: SizedBox(
-              width: 76,
-              height: 76,
-              child: Center(
-                child: FittedBox(
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Text('${t.value}', style: ewText(30, 780, width: 85, color: c.text)),
-                  ),
-                ),
+        ),
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: ForgePainter(
+                stage: _stage,
+                layout: l,
+                target: lv.target,
+                fire: _fire,
+                ingot: _ingot,
+                time: () => time,
+                repaint: frame,
               ),
             ),
           ),
         ),
-      ),
+        // The plate is painted: this is for screen readers.
+        Positioned.fromRect(rect: l.plate, child: Semantics(label: 'Make ${lv.target}')),
+        for (final t in _tiles)
+          Positioned.fromRect(
+            key: ValueKey(t.id),
+            rect: Rect.fromCircle(center: l.slots[t.slot], radius: l.half * 1.12),
+            child: Semantics(
+              button: true,
+              selected: _first == t.id,
+              label: '${t.value}',
+              child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _tapTile(t)),
+            ),
+          ),
+        Positioned(
+          left: 16,
+          right: 16,
+          top: padding.top + 4,
+          child: PuzzleStatus(level: level, best: progress.starsFor(level), hints: _hints),
+        ),
+        Positioned(
+          left: 16,
+          right: 16,
+          top: l.plate.bottom + 8,
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            child: _tip(c) ?? const SizedBox(width: double.infinity),
+          ),
+        ),
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: padding.bottom + 12,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            child: _card
+                ? WinCard(
+                    key: const ValueKey('won'),
+                    stars: _wonStars,
+                    text: hintWinText(_hints),
+                    onNext: () {
+                      if (_lv != null) loadLevel(level + 1); // not twice while it loads
+                    },
+                    onReplay: () {
+                      setState(() => _hints = 0);
+                      _restart();
+                    },
+                  )
+                : Column(
+                    key: const ValueKey('play'),
+                    children: [
+                      SizedBox(
+                        height: 20,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            [for (final s in _steps) '${s.a} ${s.op.symbol} ${s.b} = ${s.result}'].join('   ·   '),
+                            style: ewText(14, 600, color: c.text.withValues(alpha: 0.85)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _ops(c),
+                      const SizedBox(height: 10),
+                      PuzzleControls(
+                        onUndo: _history.isEmpty || _won ? null : _undo,
+                        onRestart: _history.isEmpty || _won ? null : _restart,
+                        onHint: _won ? null : _showHint,
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ],
     );
   }
 
+  /// The four operations, as iron keys that heat up when chosen.
   Widget _ops(EwColors c) {
     final on = _first != null && !_won;
     return Row(
@@ -350,36 +412,58 @@ class _MakeNumberScreenState extends State<MakeNumberScreen> with EndlessPuzzle<
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Material(
-                color: _op == op
-                    ? c.warn.withValues(alpha: 0.3)
-                    : (_hint?.op == op ? c.warn.withValues(alpha: 0.15) : c.surfaceHigh),
-                borderRadius: BorderRadius.circular(14),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: on
-                      ? () {
-                          HapticFeedback.selectionClick();
-                          setState(() {
-                            _op = _op == op ? null : op;
-                            _error = null;
-                          });
-                        }
-                      : null,
-                  child: SizedBox(
-                    height: 52,
-                    child: Center(
-                      child: Text(
-                        op.symbol,
-                        style: ewText(26, 700, color: on ? c.text : c.muted.withValues(alpha: 0.45)),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+              child: _opKey(op, on, c),
             ),
           ),
       ],
+    );
+  }
+
+  Widget _opKey(Op op, bool on, EwColors c) {
+    final hot = _op == op;
+    final hinted = _hint?.op == op;
+    const ember = Color(0xFFFF8A2E);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      height: 56,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: hot ? const [Color(0xFFFFA94D), Color(0xFFD9480F)] : const [Color(0xFF4A4955), Color(0xFF25242C)],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: hot || hinted ? const Color(0xFFFFD08A) : const Color(0xFF6B6874), width: 1.5),
+        boxShadow: [
+          const BoxShadow(color: Color(0x99000000), blurRadius: 6, offset: Offset(0, 4)),
+          if (hot || hinted) BoxShadow(color: ember.withValues(alpha: hot ? 0.65 : 0.4), blurRadius: 18),
+        ],
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: on
+              ? () {
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    _op = _op == op ? null : op;
+                    _error = null;
+                  });
+                }
+              : null,
+          child: Center(
+            child: Text(
+              op.symbol,
+              style: ewText(
+                28,
+                760,
+                color: hot ? const Color(0xFF2E0B02) : (on ? const Color(0xFFFFC27A) : c.muted.withValues(alpha: 0.6)),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

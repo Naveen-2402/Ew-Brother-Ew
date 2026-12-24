@@ -2,8 +2,14 @@ import 'dart:math' as math;
 
 import 'package:ew_brother_ew/domain/puzzles/ice_slide.dart';
 import 'package:ew_brother_ew/domain/puzzles/jugs.dart';
+import 'package:ew_brother_ew/domain/puzzles/towers.dart';
+import 'package:ew_brother_ew/domain/puzzles/twin_walkers.dart';
+import 'package:ew_brother_ew/ui/features/play/forge_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/ice_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/jugs_scene.dart';
+import 'package:ew_brother_ew/ui/features/play/town_scene.dart';
+import 'package:ew_brother_ew/ui/features/play/twin_scene.dart';
+import 'package:ew_brother_ew/ui/features/play/village_scene.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -91,6 +97,132 @@ void main() {
         expect(l.board.top, greaterThanOrEqualTo(padding.top + 80), reason: '$size');
         expect(l.board.bottom, lessThanOrEqualTo(size.height - padding.bottom - 120), reason: '$size');
         expect(l.board.left, greaterThanOrEqualTo(8), reason: '$size');
+      }
+    });
+  });
+
+  const screens = [Size(320, 580), Size(360, 640), Size(390, 844), Size(480, 1000), Size(800, 1280), Size(1290, 660)];
+
+  group('Twin scene', () {
+    test('playing the solution ends on every cell the rules say, even when swiped fast', () {
+      for (final n in const [1, 21, 40, 70, 90]) {
+        final lv = TwinGenerator.generate(n);
+        for (final frames in const [600, 3]) {
+          final stage = TwinStage(lv.boards, lv.topStart, lv.bottomStart);
+          var top = lv.topStart;
+          var bottom = lv.bottomStart;
+          var landed = 0;
+          for (final d in lv.solution) {
+            final m = lv.boards.move(top, bottom, d);
+            top = m.top;
+            bottom = m.bottom;
+            stage.play(top, bottom, d, onDone: lv.boards.solved(top, bottom) ? () => landed++ : null);
+            for (var i = 0; i < frames && stage.step(1 / 60); i++) {}
+          }
+          for (var i = 0; i < 600 && stage.step(1 / 60); i++) {}
+          expect((stage.fire.at - TwinStage.spot(lv.boards, top)).distance, lessThan(0.001), reason: 'level $n');
+          expect((stage.moon.at - TwinStage.spot(lv.boards, bottom)).distance, lessThan(0.001), reason: 'level $n');
+          expect(landed, 1, reason: 'level $n');
+        }
+      }
+    });
+
+    test('both boards fit between the text and the buttons', () {
+      for (final size in const [Size(350, 640), Size(360, 640), Size(390, 844), Size(480, 1000), Size(800, 1280), Size(1290, 640)]) {
+        final l = TwinLayout(size: size, padding: padding, columns: 6, rows: 6);
+        expect(l.cell, greaterThanOrEqualTo(20), reason: '$size');
+        expect(l.upper.top, greaterThanOrEqualTo(padding.top + 80), reason: '$size');
+        expect(l.lower.bottom, lessThanOrEqualTo(size.height - padding.bottom - 125), reason: '$size');
+      }
+    });
+  });
+
+  group('Forge scene', () {
+    test('every blow lands once, also when the next one starts early', () {
+      final stage = ForgeStage()..set([for (var i = 0; i < 4; i++) (id: i, slot: i, value: i + 1)]);
+      final hits = <int>[];
+      stage.fuse(0, 1, id: 10, value: 3, onHit: () => hits.add(10));
+      stage.step(1 / 60);
+      stage.fuse(10, 2, id: 11, value: 6, onHit: () => hits.add(11)); // before the first has landed
+      expect(hits, [10]);
+      for (var i = 0; i < 600 && stage.step(1 / 60); i++) {}
+      expect(hits, [10, 11]);
+      // Undo while a blow is in the air: it never lands.
+      stage.fuse(11, 3, id: 12, value: 10, onHit: () => hits.add(12));
+      stage.set([(id: 11, slot: 2, value: 6), (id: 3, slot: 3, value: 4)]);
+      for (var i = 0; i < 600 && stage.step(1 / 60); i++) {}
+      expect(hits, [10, 11]);
+    });
+
+    test('ingots are big enough to tap and stay inside the hearth', () {
+      for (final size in const [Size(330, 660), Size(390, 844), Size(480, 1000), Size(800, 1280), Size(1290, 660)]) {
+        for (final count in const [4, 5]) {
+          final l = ForgeLayout(size: size, padding: padding, count: count);
+          expect(l.half * 2.24, greaterThanOrEqualTo(44), reason: '$size');
+          for (final s in l.slots) {
+            expect(l.hearth.contains(s - Offset(l.half, l.half)), isTrue, reason: '$size');
+            expect(l.hearth.contains(s + Offset(l.half, l.half)), isTrue, reason: '$size');
+          }
+          expect(l.racks.last, lessThan(l.hearth.bottom - 20), reason: '$size');
+        }
+      }
+    });
+  });
+
+  group('Town scene', () {
+    test('buildings end as the grid says and all windows come on', () {
+      final p = TowersGenerator.generate(12);
+      final stage = TownStage(p.n)..set(p.givens, atOnce: true);
+      for (var i = 0; i < 600 && stage.step(1 / 60); i++) {}
+      stage
+        ..set(p.solution)
+        ..celebrate();
+      var frames = 0;
+      while (stage.step(1 / 60)) {
+        frames++;
+        expect(frames, lessThan(900));
+      }
+      expect(stage.won, greaterThan(2)); // the win card waits for that
+    });
+
+    test('lots and signs fit between the text and the keys', () {
+      for (final size in screens) {
+        final l = TownLayout(size: size, padding: padding, n: 6);
+        expect(l.cell, greaterThanOrEqualTo(24), reason: '$size');
+        for (var i = 0; i < 24; i++) {
+          final sign = Rect.fromCircle(center: l.sign(i), radius: l.cell * 0.28);
+          expect(sign.left, greaterThanOrEqualTo(0), reason: '$size');
+          expect(sign.right, lessThanOrEqualTo(size.width), reason: '$size');
+          expect(sign.top, greaterThanOrEqualTo(padding.top + 80), reason: '$size');
+          expect(sign.bottom, lessThanOrEqualTo(size.height - padding.bottom - 125), reason: '$size');
+        }
+      }
+    });
+  });
+
+  group('Village', () {
+    test('the first star lights something, and it only gets brighter', () {
+      expect(villageLight(0, 90), 0);
+      expect(villageLight(1, 90), greaterThan(0.12));
+      for (var s = 1; s < 120; s++) {
+        expect(villageLight(s + 1, 90), greaterThanOrEqualTo(villageLight(s, 90)));
+      }
+      expect(villageLight(90, 90), 1);
+      expect(villageLight(400, 90), 1);
+    });
+
+    test('signs stay on the screen and off the buildings', () {
+      for (final width in const [320.0, 360.0, 412.0, 800.0]) {
+        for (final text in const [1.0, 1.5]) {
+          final l = VillageLayout(width: width, top: 30, text: text);
+          for (var i = 0; i < villagePlaces; i++) {
+            final sign = l.sign(i);
+            expect(sign.left, greaterThanOrEqualTo(8), reason: '$width');
+            expect(sign.right, lessThanOrEqualTo(width - 8), reason: '$width');
+            expect(sign.width, greaterThan(140), reason: '$width');
+            expect((l.at(i).dx - sign.center.dx).abs() - sign.width / 2, greaterThan(l.scale), reason: '$width');
+          }
+        }
       }
     });
   });

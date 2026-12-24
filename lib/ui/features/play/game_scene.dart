@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+
+import '../../../domain/puzzles/ice_slide.dart' show Dir;
 
 /// Shared by the drawn games: the clock that moves a scene, the still picture behind it and
 /// fitting a tall scene on a short screen.
@@ -38,6 +41,12 @@ mixin GameLoop<T extends StatefulWidget> on State<T> {
       _last = null;
       _ticker.start();
     }
+  }
+
+  /// Stops everything (the scene is hidden).
+  void rest() {
+    _calm?.cancel();
+    _ticker.stop();
   }
 
   void _tick(Duration now) {
@@ -120,10 +129,12 @@ class _StillPictureState extends State<StillPicture> {
   @override
   Widget build(BuildContext context) {
     // Twice the logical size is sharp enough for a soft background.
-    final scale = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.0);
+    final sharp = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 2.0);
     return LayoutBuilder(
       builder: (context, box) {
         final size = box.biggest;
+        // Some phones can't hold an image over 4096 px.
+        final scale = math.min(sharp, 4000 / math.max(1.0, size.longestSide));
         final key = (size, scale, widget.id);
         if (_key != key && !size.isEmpty) {
           _key = key;
@@ -167,3 +178,45 @@ class SceneFit extends StatelessWidget {
     );
   }
 }
+
+/// A hint: three chevrons running from [from] towards [d].
+void paintChevrons(Canvas canvas, Offset from, Dir d, double cell, Color color, double now) {
+  canvas.save();
+  canvas.translate(from.dx, from.dy);
+  canvas.rotate(math.atan2(d.dy.toDouble(), d.dx.toDouble()));
+  for (var i = 0; i < 3; i++) {
+    final x = cell * (0.62 + 0.26 * i);
+    final on = 0.35 + 0.65 * math.max(0.0, math.sin(now * 5 - i * 0.9));
+    final p = Path()
+      ..moveTo(x - cell * 0.09, -cell * 0.17)
+      ..lineTo(x + cell * 0.09, 0)
+      ..lineTo(x - cell * 0.09, cell * 0.17);
+    for (final (w, a) in const [(0.20, 0.35), (0.075, 1.0)]) {
+      canvas.drawPath(
+        p,
+        Paint()
+          ..color = color.withValues(alpha: a * on)
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = cell * w,
+      );
+    }
+  }
+  canvas.restore();
+}
+
+/// A soft round light added over what's there.
+void paintGlow(Canvas canvas, Offset at, double radius, Color color, double strength) {
+  if (strength <= 0 || radius <= 0) return;
+  canvas.drawCircle(
+    at,
+    radius,
+    Paint()
+      ..blendMode = BlendMode.plus
+      ..shader = ui.Gradient.radial(at, radius, [color.withValues(alpha: strength.clamp(0.0, 1.0)), color.withValues(alpha: 0)]),
+  );
+}
+
+/// The same "random" number (0 to 1) every time for [k] and [n]: sparks keep their place.
+double pick(int k, int n) => ((k * 73 + n * 151) % 97) / 97;

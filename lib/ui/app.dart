@@ -144,28 +144,32 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _tab.value = 0;
       },
-      child: Scaffold(
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            for (var i = 0; i < _pages.length; i++)
-              _TabPage(
-                key: ValueKey(i),
-                active: i == _shown,
-                fade: _fade,
-                slide: _slide,
-                child: _pages[i],
-              ),
-            const CelebrationLayer(),
-          ],
-        ),
-        bottomNavigationBar: _NavBar(
-          index: _shown,
-          onSelect: (i) {
-            if (i == _tab.value) return;
-            HapticFeedback.selectionClick();
-            _tab.value = i;
-          },
+      // The status bar follows the theme again after a night scene (Play, focus).
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: Theme.of(context).appBarTheme.systemOverlayStyle!,
+        child: Scaffold(
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              for (var i = 0; i < _pages.length; i++)
+                _TabPage(
+                  key: ValueKey(i),
+                  active: i == _shown,
+                  fade: _fade,
+                  slide: _slide,
+                  child: _pages[i],
+                ),
+              const CelebrationLayer(),
+            ],
+          ),
+          bottomNavigationBar: _NavBar(
+            index: _shown,
+            onSelect: (i) {
+              if (i == _tab.value) return;
+              HapticFeedback.selectionClick();
+              _tab.value = i;
+            },
+          ),
         ),
       ),
     );

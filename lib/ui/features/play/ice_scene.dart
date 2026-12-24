@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 
 import '../../../domain/puzzles/ice_slide.dart';
+import 'game_scene.dart';
 
 /// The drawn side of Ice Slide: a lantern on runners gliding over a frozen lake at night. The lake
 /// with its boulders and snow (shaders/frozen_lake.frag, ice_piece.frag) is a still picture; the
@@ -431,7 +432,7 @@ class IcePainter extends CustomPainter {
     final goal = IceStage._spot(board, board.goal);
     _piece(canvas, piece, cell, _Kind.flag, l.at(goal), time: now, open: won == null ? 0 : 1);
     final h = hint;
-    if (h != null) _hint(canvas, lamp, h, now);
+    if (h != null) paintChevrons(canvas, lamp, h, cell, _warm, now);
     if (glow > 0) {
       final pop = Curves.easeOutBack.transform(stage.shown);
       _piece(
@@ -545,34 +546,6 @@ class IcePainter extends CustomPainter {
         );
       }
     }
-  }
-
-  /// Three chevrons running ahead of the lantern.
-  void _hint(Canvas canvas, Offset from, Dir d, double now) {
-    final cell = layout.cell;
-    canvas.save();
-    canvas.translate(from.dx, from.dy);
-    canvas.rotate(math.atan2(d.dy.toDouble(), d.dx.toDouble()));
-    for (var i = 0; i < 3; i++) {
-      final x = cell * (0.62 + 0.26 * i);
-      final on = 0.35 + 0.65 * math.max(0, math.sin(now * 5 - i * 0.9));
-      final p = Path()
-        ..moveTo(x - cell * 0.09, -cell * 0.17)
-        ..lineTo(x + cell * 0.09, 0)
-        ..lineTo(x - cell * 0.09, cell * 0.17);
-      for (final (w, a) in const [(0.20, 0.35), (0.075, 1.0)]) {
-        canvas.drawPath(
-          p,
-          Paint()
-            ..color = _warm.withValues(alpha: a * on)
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round
-            ..strokeWidth = cell * w,
-        );
-      }
-    }
-    canvas.restore();
   }
 
   void _burst(Canvas canvas, _Burst b) {

@@ -18,6 +18,9 @@ object GameSounds {
         "thud" to R.raw.game_thud,
         "crack" to R.raw.game_crack,
         "splash" to R.raw.game_splash,
+        "step" to R.raw.game_step,
+        "clang" to R.raw.game_clang,
+        "place" to R.raw.game_place,
         "win" to R.raw.game_win,
         "star" to R.raw.game_star,
     )
