@@ -213,6 +213,12 @@ class NativeBridge {
   Future<String> importBackup() async =>
       await _channel.invokeMethod<String>('importBackup') ?? 'cancelled';
 
+  /// Loads the games' sounds, so the first one plays on time.
+  Future<void> loadSounds() => _call('loadSounds');
+
+  /// A short game sound (names in GameSounds.kt). [rate]: 0.5 to 2, speed and pitch together.
+  Future<void> playSound(String name, double rate) => _call('playSound', {'name': name, 'rate': rate});
+
   Future<void> _call(String method, [Map<String, Object?>? args]) async {
     try {
       await _channel.invokeMethod<void>(method, args);

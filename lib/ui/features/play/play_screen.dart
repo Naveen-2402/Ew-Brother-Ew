@@ -6,6 +6,7 @@ import '../../../domain/games.dart';
 import '../../../domain/puzzles/progress.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
+import '../focus/scene_tools.dart';
 import 'ice_slide_screen.dart';
 import 'jugs_screen.dart';
 import 'make_number_screen.dart';
@@ -96,7 +97,7 @@ class _PlayScreenState extends State<PlayScreen> {
               title: 'Ice Slide',
               body: 'Slide on ice and stop on the flag. The obvious move is never the answer.',
               progress: _ice,
-              onTap: () => _open(const IceSlideScreen()),
+              onTap: () => _open(const NightTheme(child: IceSlideScreen())),
             ),
           ),
           FadeSlideIn(
@@ -107,7 +108,7 @@ class _PlayScreenState extends State<PlayScreen> {
               title: 'Jugs',
               body: 'Measure an exact amount with jugs that have no markings.',
               progress: _jugs,
-              onTap: () => _open(const JugsScreen()),
+              onTap: () => _open(const NightTheme(child: JugsScreen())),
             ),
           ),
           FadeSlideIn(

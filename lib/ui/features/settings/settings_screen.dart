@@ -278,6 +278,12 @@ class SettingsScreen extends StatelessWidget {
                 title: const Text('Celebrations'),
                 subtitle: const Text('Bursts, milestone cards and the all-done moment'),
               ),
+              SwitchListTile(
+                value: s.gameSounds,
+                onChanged: (v) => app.remember({SettingsKeys.gameSounds: v ? '1' : '0'}), // Flutter only
+                title: const Text('Game sounds'),
+                subtitle: const Text('In the Play tab. Quiet when the phone is on silent'),
+              ),
             ],
           ),
           SettingsGroup(

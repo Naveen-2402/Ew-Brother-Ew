@@ -5,13 +5,22 @@ import 'package:provider/provider.dart';
 import '../../../data/games_repository.dart';
 import '../../../domain/puzzles/ice_slide.dart' show Dir;
 import '../../../domain/puzzles/progress.dart';
+import '../../../data/settings_keys.dart';
+import '../../app_controller.dart';
 import '../../core/theme.dart';
+import 'win_stars.dart';
 
 /// Shared pieces of the endless puzzle screens (Ice Slide, Jugs, Towers, Make the Number,
 /// Twin Walkers):
 /// saved stars and level switching ([EndlessPuzzle]), the status line, tips, the
 /// Undo / Restart / Hint bar, the win card, the level picker, the how-to-play sheet and the
 /// arrow pad.
+
+/// Plays a game sound (names in GameSounds.kt) unless they're off. [rate]: speed and pitch.
+void gameSound(BuildContext context, String name, {double rate = 1}) {
+  final app = context.read<AppController>();
+  if (app.settings.gameSounds) app.bridge.playSound(name, rate);
+}
 
 /// Saved stars, the current level, the level picker and the app bar for one endless puzzle.
 /// The screen supplies [starsKey], [gameTitle], [howTo] and [loadLevel]; it calls [saveStars]
@@ -31,6 +40,7 @@ mixin EndlessPuzzle<W extends StatefulWidget> on State<W> {
   @override
   void initState() {
     super.initState();
+    context.read<AppController>().bridge.loadSounds();
     _openSaved();
   }
 
@@ -54,17 +64,27 @@ mixin EndlessPuzzle<W extends StatefulWidget> on State<W> {
     if (chosen != null && mounted) loadLevel(chosen);
   }
 
-  PreferredSizeWidget puzzleAppBar() => AppBar(
-        title: Text(gameTitle),
-        actions: [
-          IconButton(
-            tooltip: 'How to play',
-            onPressed: () => showHowToPlay(context, title: 'How to play $gameTitle', lines: howTo),
-            icon: const Icon(Icons.help_outline_rounded),
-          ),
-          IconButton(tooltip: 'Levels', onPressed: _pickLevel, icon: const Icon(Icons.grid_view_rounded)),
-        ],
-      );
+  /// [clear]: over a drawn scene. Call from build (it follows the sound switch).
+  PreferredSizeWidget puzzleAppBar({bool clear = false}) {
+    final sounds = context.select<AppController, bool>((a) => a.settings.gameSounds);
+    return AppBar(
+      backgroundColor: clear ? Colors.transparent : null,
+      title: Text(gameTitle),
+      actions: [
+        IconButton(
+          tooltip: sounds ? 'Turn game sounds off' : 'Turn game sounds on',
+          onPressed: () => context.read<AppController>().remember({SettingsKeys.gameSounds: sounds ? '0' : '1'}),
+          icon: Icon(sounds ? Icons.volume_up_rounded : Icons.volume_off_rounded),
+        ),
+        IconButton(
+          tooltip: 'How to play',
+          onPressed: () => showHowToPlay(context, title: 'How to play $gameTitle', lines: howTo),
+          icon: const Icon(Icons.help_outline_rounded),
+        ),
+        IconButton(tooltip: 'Levels', onPressed: _pickLevel, icon: const Icon(Icons.grid_view_rounded)),
+      ],
+    );
+  }
 }
 
 /// Win-card text for a game with a par (fewest possible moves).
@@ -88,13 +108,10 @@ mixin EndlessPuzzle<W extends StatefulWidget> on State<W> {
     );
 
 class StarRow extends StatelessWidget {
-  const StarRow({super.key, required this.stars, this.size = 18, this.animate = false});
+  const StarRow({super.key, required this.stars, this.size = 18});
 
   final int stars;
   final double size;
-
-  /// Pop the earned stars in one after another (win card).
-  final bool animate;
 
   @override
   Widget build(BuildContext context) {
@@ -105,19 +122,11 @@ class StarRow extends StatelessWidget {
         for (var i = 0; i < 3; i++)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: size * 0.06),
-            child: animate && i < stars
-                ? TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0, end: 1),
-                    duration: Duration(milliseconds: 380 + i * 180),
-                    curve: Interval(i * 180 / (380 + i * 180), 1, curve: Curves.elasticOut),
-                    builder: (context, t, child) => Transform.scale(scale: t, child: child),
-                    child: Icon(Icons.star_rounded, size: size, color: c.warn),
-                  )
-                : Icon(
-                    i < stars ? Icons.star_rounded : Icons.star_outline_rounded,
-                    size: size,
-                    color: i < stars ? c.warn : c.muted.withValues(alpha: 0.5),
-                  ),
+            child: Icon(
+              i < stars ? Icons.star_rounded : Icons.star_outline_rounded,
+              size: size,
+              color: i < stars ? c.warn : c.muted.withValues(alpha: 0.5),
+            ),
           ),
       ],
     );
@@ -202,7 +211,7 @@ class PuzzleTip extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: col.withValues(alpha: 0.12),
+        color: Color.alphaBlend(col.withValues(alpha: 0.14), c.surface.withValues(alpha: 0.88)), // readable over a scene
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
@@ -316,8 +325,8 @@ class WinCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            StarRow(stars: stars, size: 38, animate: true),
-            const SizedBox(height: 6),
+            WinStars(stars: stars, onLand: (i) => gameSound(context, 'star', rate: const [1.0, 1.122, 1.26][i])),
+            const SizedBox(height: 4),
             Text(text.title, style: ewText(18, 720, color: c.text)),
             const SizedBox(height: 2),
             Text(text.line, textAlign: TextAlign.center, style: ewText(13, 480, color: c.muted)),

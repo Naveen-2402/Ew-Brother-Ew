@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -8,11 +9,14 @@ import '../../../data/games_repository.dart';
 import '../../../domain/puzzles/jugs.dart';
 import '../../../domain/puzzles/progress.dart';
 import '../../core/theme.dart';
+import '../focus/scene_tools.dart';
+import 'game_scene.dart';
+import 'jugs_scene.dart';
 import 'puzzle_common.dart';
 
 /// Jugs: get exactly the target litres in any jug, with fill, empty and pour.
 /// Tap a jug to pick it up, tap another to pour into it. Endless levels from
-/// domain/puzzles/jugs.dart; stars per level saved in GamesRepository.
+/// domain/puzzles/jugs.dart; stars per level saved in GamesRepository; drawn by jugs_scene.dart.
 class JugsScreen extends StatefulWidget {
   const JugsScreen({super.key});
 
@@ -20,8 +24,15 @@ class JugsScreen extends StatefulWidget {
   State<JugsScreen> createState() => _JugsScreenState();
 }
 
-class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> {
+class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen>, GameLoop<JugsScreen> {
   JugsLevel? _lv;
+
+  /// The last level loaded: its jugs stay on screen while the next one is made.
+  JugsLevel? _drawn;
+  JugsStage? _stage;
+  bool _ready = false; // shaders loaded, or known not to run here
+  ui.FragmentShader? _room;
+  var _glass = <ui.FragmentShader>[];
 
   List<int> _state = const [];
   int _moves = 0;
@@ -30,7 +41,44 @@ class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> 
   bool _usedHint = false;
   JugAction? _hint;
   bool _won = false;
+
+  /// The winning pour has landed: show the card.
+  bool _landed = false;
   int _wonStars = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadShaders();
+  }
+
+  Future<void> _loadShaders() async {
+    final room = await loadShader('shaders/potion_shop.frag');
+    final glass = [for (var i = 0; i < 3; i++) await loadShader('shaders/potion.frag')];
+    if (!mounted) {
+      for (final s in [room, ...glass]) {
+        s?.dispose();
+      }
+      return;
+    }
+    setState(() {
+      _ready = true;
+      _room = room;
+      _glass = [...glass.nonNulls];
+    });
+  }
+
+  @override
+  void dispose() {
+    _room?.dispose();
+    for (final s in _glass) {
+      s.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  bool step(double dt) => _stage?.step(dt) ?? false;
 
   @override
   String get starsKey => GamesRepository.jugsStars;
@@ -57,15 +105,22 @@ class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> 
     final lv = await compute(JugsGenerator.generate, next);
     if (!mounted || next != level) return;
     setState(() {
-      _lv = lv;
+      _lv = _drawn = lv;
+      _stage = JugsStage(lv.caps, lv.start);
       _state = List.of(lv.start);
       _moves = 0;
       _history.clear();
       _selected = null;
       _usedHint = false;
       _hint = null;
-      _won = false;
+      _won = _landed = false;
     });
+    wake();
+  }
+
+  void _pick(int? jug) {
+    setState(() => _selected = _stage?.selected = jug);
+    wake();
   }
 
   void _act(JugAction a) {
@@ -74,22 +129,41 @@ class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> 
     final next = lv.apply(_state, a);
     if (next == null) {
       HapticFeedback.selectionClick(); // nothing to do (full, empty, or nowhere to pour)
-      setState(() => _selected = null);
+      gameSound(context, 'no');
+      _pick(null);
       return;
     }
     HapticFeedback.lightImpact();
+    final before = _state;
     setState(() {
       _history.add(_state);
       _state = next;
       _moves++;
-      _selected = null;
+      _selected = _stage!.selected = null;
       _hint = null;
     });
-    if (lv.solved(next)) _win(lv);
+    final solved = lv.solved(next);
+    _stage!.play(
+      a,
+      before,
+      next,
+      onFlow: (seconds) => gameSound(context, 'pour', rate: 0.95 / seconds),
+      onDone: solved ? () => _land(next.indexOf(lv.target)) : null,
+    );
+    if (solved) _win(lv);
+    wake();
+  }
+
+  /// The pour that solved it has been drawn to its end.
+  void _land(int jug) {
+    if (!mounted || _lv == null) return; // left, or already on the way to another level
+    HapticFeedback.mediumImpact();
+    gameSound(context, 'win');
+    _stage!.celebrate(jug);
+    setState(() => _landed = true);
   }
 
   Future<void> _win(JugsLevel lv) async {
-    HapticFeedback.mediumImpact();
     final stars = parStars(_moves, lv.par, usedHint: _usedHint);
     setState(() {
       _won = true;
@@ -105,12 +179,14 @@ class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> 
     if (sel == null) {
       if (_state[i] == 0) {
         HapticFeedback.selectionClick(); // nothing in it to pour
+        gameSound(context, 'no');
         return;
       }
       HapticFeedback.selectionClick();
-      setState(() => _selected = i);
+      gameSound(context, 'glass', rate: 1.25 - 0.4 * _state[i] / lv.caps[i]);
+      _pick(i);
     } else if (sel == i) {
-      setState(() => _selected = null);
+      _pick(null);
     } else {
       _act(JugAction.pour(sel, i));
     }
@@ -121,9 +197,11 @@ class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> 
     setState(() {
       _state = _history.removeLast();
       _moves = max(0, _moves - 1);
-      _selected = null;
+      _selected = _stage!.selected = null;
       _hint = null;
     });
+    _stage!.settle(_state);
+    wake();
   }
 
   void _restart() {
@@ -133,10 +211,12 @@ class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> 
       _state = List.of(lv.start);
       _moves = 0;
       _history.clear();
-      _selected = null;
+      _selected = _stage!.selected = null;
       _hint = null;
-      _won = false;
+      _won = _landed = false;
     });
+    _stage!.settle(_state);
+    wake();
   }
 
   void _restartAfterWin() {
@@ -152,11 +232,12 @@ class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> 
     setState(() {
       _hint = sol.first;
       _usedHint = true;
-      _selected = null;
+      _selected = _stage!.selected = null;
     });
+    wake();
   }
 
-  String _jugName(int i) => '${_lv!.caps[i]} L';
+  String _jugName(int i) => '${_drawn!.caps[i]} L';
 
   String _hintText(JugAction a) => switch (a.kind) {
         JugKind.fill => 'Fill the ${_jugName(a.from)} jug.',
@@ -165,7 +246,7 @@ class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> 
       };
 
   Widget? _tip(EwColors c) {
-    final lv = _lv!;
+    final lv = _drawn!;
     if (_hint != null) return PuzzleTip(text: _hintText(_hint!), icon: Icons.lightbulb_rounded, color: c.warn);
     if (_selected != null) {
       return PuzzleTip(text: 'Now tap the jug to pour into. Tap the ${_jugName(_selected!)} jug again to put it down.', icon: Icons.touch_app_rounded);
@@ -183,92 +264,131 @@ class _JugsScreenState extends State<JugsScreen> with EndlessPuzzle<JugsScreen> 
 
   @override
   Widget build(BuildContext context) {
-    final c = context.ew;
-    final lv = _lv;
+    final lv = _drawn;
     return Scaffold(
-      appBar: puzzleAppBar(),
-      body: SafeArea(
-        top: false,
-        child: lv == null
-            ? const Center(child: CircularProgressIndicator())
-            : Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: Column(
-                  children: [
-                    PuzzleStatus(level: level, best: progress.starsFor(level), moves: _moves, par: lv.par),
-                    const SizedBox(height: 14),
-                    _Target(target: lv.target, won: _won),
-                    const SizedBox(height: 10),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      child: _tip(c) ?? const SizedBox(width: double.infinity),
-                    ),
-                    Expanded(child: _jugs(lv, c)),
-                    const SizedBox(height: 12),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 250),
-                      child: _won
-                          ? WinCard(
-                              key: const ValueKey('won'),
-                              stars: _wonStars,
-                              text: parWinText(stars: _wonStars, moves: _moves, par: lv.par, usedHint: _usedHint),
-                              onNext: () => loadLevel(level + 1),
-                              onReplay: _restartAfterWin,
-                            )
-                          : PuzzleControls(
-                              key: const ValueKey('play'),
-                              onUndo: _history.isEmpty ? null : _undo,
-                              onRestart: _moves == 0 ? null : _restart,
-                              onHint: _showHint,
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-      ),
+      extendBodyBehindAppBar: true,
+      appBar: puzzleAppBar(clear: true),
+      body: lv == null || !_ready
+          ? const Center(child: CircularProgressIndicator())
+          : SceneFit(builder: (size, padding) => _scene(lv, size, padding)),
     );
   }
 
-  Widget _jugs(JugsLevel lv, EwColors c) {
-    final maxCap = lv.caps.reduce(max);
-    return LayoutBuilder(
-      builder: (context, box) {
-        final n = lv.caps.length;
-        final jugWidth = min((box.maxWidth - 24.0 * (n - 1)) / n, 104.0);
-        // Room for the label above and the buttons below.
-        final buttons = lv.shareMode ? 0.0 : 52.0;
-        final tallest = max(40.0, box.maxHeight - 64 - buttons);
-        // Shrinks as a whole on small screens or large text instead of overflowing.
-        return FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            for (var i = 0; i < n; i++) ...[
-              if (i > 0) const SizedBox(width: 24),
-              SizedBox(
-                width: max(jugWidth, 88.0), // room for the Fill and Empty buttons
-                child: _Jug(
-                  cap: lv.caps[i],
-                  amount: _state[i],
-                  height: max(70.0, tallest * lv.caps[i] / maxCap),
-                  selected: _selected == i,
-                  target: _state[i] == lv.target,
-                  hintFrom: _hint != null && _hint!.from == i,
-                  hintTo: _hint != null && _hint!.kind == JugKind.pour && _hint!.to == i,
-                  pourable: _selected != null && _selected != i,
-                  onTap: () => _tapJug(i),
-                  onFill: lv.shareMode || _won ? null : () => _act(JugAction.fill(i)),
-                  onEmpty: lv.shareMode || _won ? null : () => _act(JugAction.empty(i)),
-                  showButtons: !lv.shareMode,
-                ),
+  Widget _scene(JugsLevel lv, Size size, EdgeInsets padding) {
+    final c = context.ew;
+    final l = JugsLayout(size: size, padding: padding, caps: lv.caps, share: lv.shareMode);
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: StillPicture(
+            painter: PotionShopPainter(l, _room),
+            // Another number of jugs or a share level moves the taps.
+            id: (l.counter, l.pipe, l.xs.length),
+            color: const Color(0xFF1C1524),
+          ),
+        ),
+        Positioned.fill(
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: JugsPainter(
+                stage: _stage!,
+                layout: l,
+                color: potionColor(lv.level),
+                shaders: _glass,
+                hint: _hint,
+                time: () => time,
+                repaint: frame,
+              ),
+            ),
+          ),
+        ),
+        for (var i = 0; i < lv.caps.length; i++) ...[
+          Positioned(
+            left: l.xs[i] - l.pitch / 2,
+            top: l.seat - l.heights[i] - 24,
+            width: l.pitch,
+            height: l.heights[i] + 24 + 20 * l.unit,
+            child: Semantics(
+              button: true,
+              label: '${lv.caps[i]} litre jug with ${_state[i]} litres',
+              child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _tapJug(i)),
+            ),
+          ),
+          Positioned(
+            left: l.xs[i] - l.plate / 2,
+            top: l.front + 8,
+            width: l.plate,
+            child: Column(
+              children: [
+                _Label(amount: _state[i], cap: lv.caps[i], solved: _landed && _state[i] == lv.target),
+                if (!lv.shareMode) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _JugButton(
+                          text: 'Fill',
+                          label: 'Fill the ${lv.caps[i]} litre jug',
+                          onTap: _won || _state[i] == lv.caps[i] ? null : () => _act(JugAction.fill(i)),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: _JugButton(
+                          text: 'Empty',
+                          label: 'Empty the ${lv.caps[i]} litre jug',
+                          onTap: _won || _state[i] == 0 ? null : () => _act(JugAction.empty(i)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+        Positioned(
+          left: 16,
+          right: 16,
+          top: padding.top + 4,
+          child: Column(
+            children: [
+              PuzzleStatus(level: level, best: progress.starsFor(level), moves: _moves, par: lv.par),
+              const SizedBox(height: 10),
+              _Target(target: lv.target, won: _landed),
+              const SizedBox(height: 8),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                child: _tip(c) ?? const SizedBox(width: double.infinity),
               ),
             ],
-          ],
           ),
-        );
-      },
+        ),
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: padding.bottom + 12,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            child: _landed
+                ? WinCard(
+                    key: const ValueKey('won'),
+                    stars: _wonStars,
+                    text: parWinText(stars: _wonStars, moves: _moves, par: lv.par, usedHint: _usedHint),
+                    onNext: () {
+                      if (_lv != null) loadLevel(level + 1); // not twice while it loads
+                    },
+                    onReplay: _restartAfterWin,
+                  )
+                : PuzzleControls(
+                    key: const ValueKey('play'),
+                    onUndo: _history.isEmpty || _won ? null : _undo,
+                    onRestart: _moves == 0 || _won ? null : _restart,
+                    onHint: _won ? null : _showHint,
+                  ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -287,8 +407,9 @@ class _Target extends StatelessWidget {
       duration: const Duration(milliseconds: 250),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
       decoration: BoxDecoration(
-        color: col.withValues(alpha: 0.14),
+        color: const Color(0xCC171020),
         borderRadius: BorderRadius.circular(40),
+        border: Border.all(color: col.withValues(alpha: 0.55), width: 1.5),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -304,138 +425,75 @@ class _Target extends StatelessWidget {
   }
 }
 
-class _Jug extends StatelessWidget {
-  const _Jug({
-    required this.cap,
-    required this.amount,
-    required this.height,
-    required this.selected,
-    required this.target,
-    required this.hintFrom,
-    required this.hintTo,
-    required this.pourable,
-    required this.onTap,
-    required this.onFill,
-    required this.onEmpty,
-    required this.showButtons,
-  });
+/// The plate on the counter under a jug: what is in it, of how much.
+class _Label extends StatelessWidget {
+  const _Label({required this.amount, required this.cap, required this.solved});
 
-  final int cap;
   final int amount;
-  final double height;
-  final bool selected;
-  final bool target;
-  final bool hintFrom;
-  final bool hintTo;
-  final bool pourable;
-  final VoidCallback onTap;
-  final VoidCallback? onFill;
-  final VoidCallback? onEmpty;
-  final bool showButtons;
+  final int cap;
+  final bool solved;
 
   @override
   Widget build(BuildContext context) {
     final c = context.ew;
-    final border = target
-        ? c.good
-        : selected
-            ? c.warn
-            : (hintFrom || hintTo)
-                ? c.warn.withValues(alpha: 0.7)
-                : pourable
-                    ? c.shorts.withValues(alpha: 0.7)
-                    : c.muted.withValues(alpha: 0.45);
-    final water = target ? c.good : c.shorts;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('$amount', style: ewText(22, 780, color: target ? c.good : c.text, height: 1)),
-        Text('of $cap L', style: ewText(12, 540, color: c.muted)),
-        const SizedBox(height: 8),
-        Semantics(
-          button: true,
-          label: '$cap litre jug with $amount litres',
-          child: GestureDetector(
-            onTap: onTap,
-            child: AnimatedSlide(
-              offset: selected ? const Offset(0, -0.06) : Offset.zero,
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOutBack,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                height: height,
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(10), bottom: Radius.circular(22)),
-                  border: Border.all(color: border, width: selected || target ? 3 : 2),
-                  boxShadow: selected
-                      ? [BoxShadow(color: c.warn.withValues(alpha: 0.25), blurRadius: 16, offset: const Offset(0, 8))]
-                      : null,
-                ),
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(8), bottom: Radius.circular(20)),
-                  child: Stack(
-                    children: [
-                      Align(
-                        alignment: Alignment.bottomCenter,
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 420),
-                          curve: Curves.easeOutCubic,
-                          height: height * amount / cap,
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [water.withValues(alpha: 0.65), water.withValues(alpha: 0.95)],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        if (showButtons) ...[
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+    return Container(
+      height: 38,
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: const Color(0xE6140D1B),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: solved ? c.good : const Color(0x99C98A4B), width: 1.4),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text.rich(
+          TextSpan(
             children: [
-              _SmallButton(icon: Icons.water_drop_rounded, tooltip: 'Fill $cap L jug', onTap: amount < cap ? onFill : null),
-              const SizedBox(width: 6),
-              _SmallButton(icon: Icons.delete_outline_rounded, tooltip: 'Empty $cap L jug', onTap: amount > 0 ? onEmpty : null),
+              TextSpan(text: '$amount', style: ewText(23, 780, color: solved ? c.good : c.text)),
+              TextSpan(text: '  of $cap L', style: ewText(13, 540, color: c.muted)),
             ],
           ),
-        ],
-      ],
+        ),
+      ),
     );
   }
 }
 
-class _SmallButton extends StatelessWidget {
-  const _SmallButton({required this.icon, required this.tooltip, required this.onTap});
+class _JugButton extends StatelessWidget {
+  const _JugButton({required this.text, required this.label, required this.onTap});
 
-  final IconData icon;
-  final String tooltip;
+  final String text;
+  final String label;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.ew;
-    return Tooltip(
-      message: tooltip,
+    final on = onTap != null;
+    return Semantics(
+      button: true,
+      enabled: on,
+      label: label,
+      excludeSemantics: true,
       child: Material(
-        color: onTap == null ? c.surface : c.surfaceHigh,
-        borderRadius: BorderRadius.circular(12),
+        color: on ? const Color(0xFF5B3423) : const Color(0x80241720),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(11),
+          side: BorderSide(color: on ? const Color(0xFFC98A4B) : const Color(0x33C98A4B), width: 1.2),
+        ),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(11),
           onTap: onTap,
           child: SizedBox(
-            width: 40,
-            height: 36,
-            child: Icon(icon, size: 19, color: onTap == null ? c.muted.withValues(alpha: 0.4) : c.text),
+            height: 42,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(text, style: ewText(14, 640, color: on ? c.text : c.muted.withValues(alpha: 0.5))),
+              ),
+            ),
           ),
         ),
       ),

@@ -26,6 +26,11 @@ flutter:
   shaders:
     - shaders/village_sky.frag
     - shaders/library_room.frag
+    - shaders/potion_shop.frag
+    - shaders/potion.frag
+    - shaders/frozen_lake.frag
+    - shaders/ice_light.frag
+    - shaders/ice_piece.frag
   fonts:
     - family: Bricolage
       fonts:

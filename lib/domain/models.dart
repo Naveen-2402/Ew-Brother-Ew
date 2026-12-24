@@ -383,6 +383,9 @@ class AppSettings {
   /// Bursts, milestone cards and the day-complete moment (tick animations stay small either way).
   bool get celebrations => _b(SettingsKeys.celebrationsOn, true);
 
+  /// Sounds in the Play tab's games. The phone's silent mode mutes them either way.
+  bool get gameSounds => _b(SettingsKeys.gameSounds, true);
+
   /// The last day "all habits done" was celebrated.
   String get celebratedDay => _s(SettingsKeys.celebratedDay, '');
 

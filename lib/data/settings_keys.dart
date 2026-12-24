@@ -39,6 +39,7 @@ class SettingsKeys {
 
   // Flutter only: the native side never reads these.
   static const celebrationsOn = 'celebrations_on';
+  static const gameSounds = 'game_sounds';
 
   /// Written with AppController.remember (no native reload): what was already celebrated, and
   /// one-time tips.

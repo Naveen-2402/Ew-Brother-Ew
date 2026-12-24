@@ -102,6 +102,7 @@ class MainActivity : FlutterActivity() {
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         channel = null
+        GameSounds.release()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -112,6 +113,14 @@ class MainActivity : FlutterActivity() {
                 result.success(EwDatabase.get(this).writableDatabase.path)
             }
             "permissions" -> result.success(permissions())
+            "loadSounds" -> {
+                GameSounds.load(applicationContext)
+                result.success(true)
+            }
+            "playSound" -> {
+                GameSounds.play(applicationContext, call.argument<String>("name").orEmpty(), (call.argument<Number>("rate") ?: 1).toFloat())
+                result.success(true)
+            }
             "takeLaunchAction" -> {
                 result.success(launchAction)
                 launchAction = null
