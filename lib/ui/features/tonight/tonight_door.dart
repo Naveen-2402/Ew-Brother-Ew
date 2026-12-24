@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../domain/cities.dart';
-import '../../../domain/sky.dart';
+import '../../../domain/tonight.dart';
 import '../../app_controller.dart';
 import '../play/game_scene.dart';
 import '../today/doors.dart';
@@ -41,15 +41,8 @@ class _TonightDoorState extends State<TonightDoor> {
   }
 }
 
-/// "Jupiter is up" (by day: "this evening"), or the moon.
-String tonightLine(City city, DateTime now) {
-  final dark = Sky.nextDark(now, city.lat, city.lon);
-  final sky = Sky(dark, city.lat, city.lon);
-  for (final w in Wanderer.night) {
-    if (w.isPlanet && sky.of(w).height > SkyNow.lowest) return '${w.label} ${dark == now ? 'is up' : 'this evening'}';
-  }
-  return moonName(sky.at);
-}
+/// Tonight's one thing: "The Moon beside Jupiter".
+String tonightLine(City city, DateTime now) => nightThing(now, city.lat, city.lon).title;
 
 /// Orion over the village.
 class _DoorPainter extends CustomPainter {

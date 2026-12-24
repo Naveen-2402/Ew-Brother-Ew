@@ -424,6 +424,12 @@ class AppSettings {
   String get skyHere => _s(SettingsKeys.skyHere, '');
   bool get skyAsked => _b(SettingsKeys.skyAsked, false);
 
+  /// Epoch millis of the Tonight page's reminder, 0 for none (it may be over).
+  int get skyRemindAt => _i(SettingsKeys.skyRemindAt, 0);
+
+  /// What was seen in the real sky, as it is stored; see [readSeen].
+  String get skySeen => _s(SettingsKeys.skySeen, '');
+
   bool get tipWhySeen => _b(SettingsKeys.tipWhySeen, false);
 
   /// The focus habit's id, or null.

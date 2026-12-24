@@ -264,6 +264,29 @@ class Sky {
     return now;
   }
 
+  /// Noon by the sun on [day], in the middle of the light.
+  static DateTime _noon(DateTime day, double lon) =>
+      DateTime.utc(day.year, day.month, day.day, 12).subtract(Duration(minutes: (lon * 4).round())).toLocal();
+
+  /// The evening's date of the night that [at] belongs to (by day: the coming one).
+  static DateTime nightOf(DateTime at, double lon) {
+    final t = at.toUtc().add(Duration(minutes: (lon * 4).round())).subtract(const Duration(hours: 12));
+    return DateTime(t.year, t.month, t.day);
+  }
+
+  /// The dark hours of the night after [day]; where it never gets dark the six hours around midnight.
+  static ({DateTime from, DateTime to}) night(DateTime day, double lat, double lon) {
+    final noon = _noon(day, lon);
+    final from = nextDark(noon, lat, lon);
+    if (!Sky(from, lat, lon).isDark) return (from: noon.add(const Duration(hours: 9)), to: noon.add(const Duration(hours: 15)));
+    final end = noon.add(const Duration(days: 1));
+    var to = from;
+    for (var t = from; t.isBefore(end) && Sky(t, lat, lon).isDark; t = t.add(const Duration(minutes: 5))) {
+      to = t;
+    }
+    return (from: from, to: to);
+  }
+
   /// When what stands at [place] goes down next (or comes up, if it is down now), within a day.
   /// null: it never does here.
   DateTime? turns(Vec Function(DateTime t) place) {

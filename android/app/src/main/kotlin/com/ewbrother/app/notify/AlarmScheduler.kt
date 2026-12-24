@@ -27,12 +27,14 @@ object AlarmScheduler {
     const val KIND_DAY = "day"
     const val KIND_ALERT = "alert"
     const val KIND_TIMER = "timer"
+    const val KIND_SKY = "sky"
 
     private const val REQ_MORNING = 10
     private const val REQ_EVENING = 11
     private const val REQ_WEEKLY = 12
     private const val REQ_DAY = 13
     private const val REQ_TIMER = 14
+    private const val REQ_SKY = 15
     private const val REQ_HABIT_BASE = 2000
     private const val REQ_ALERT_BASE = 600_000
     private const val REQ_TASK_BASE = 1_000_000
@@ -49,6 +51,9 @@ object AlarmScheduler {
         // New day: redraw the widget at "day starts at" (and at a pending new hour, if any).
         val dayHours = listOfNotNull(s[Keys.DAY_RESET_HOUR], s[Keys.DAY_RESET_NEXT]?.takeIf { it.isNotEmpty() })
         set(ctx, REQ_DAY, KIND_DAY, 0, dayHours.minOf { nextDaily("$it:00", now) })
+
+        // The Tonight page: once.
+        set(ctx, REQ_SKY, KIND_SKY, 0, s[Keys.SKY_REMIND_AT]?.toLongOrNull()?.takeIf { it > now })
 
         // Habits: cancel what we scheduled last time, then schedule the current ones.
         Store.jsonList(s[Keys.ALARM_HABIT_IDS]).mapNotNull { it.toLongOrNull() }.forEach { id ->

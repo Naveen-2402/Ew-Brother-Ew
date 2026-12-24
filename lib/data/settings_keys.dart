@@ -37,6 +37,10 @@ class SettingsKeys {
   static const designedNotifs = 'designed_notifs';
   static const extraReelIds = 'extra_reel_ids';
 
+  /// The Tonight page's one reminder: when (epoch millis, 0 = none), and its title and where to look.
+  static const skyRemindAt = 'sky_remind_at';
+  static const skyRemindText = 'sky_remind_text';
+
   // Flutter only: the native side never reads these.
   static const celebrationsOn = 'celebrations_on';
   static const gameSounds = 'game_sounds';
@@ -57,6 +61,9 @@ class SettingsKeys {
   static const skyCity = 'sky_city';
   static const skyHere = 'sky_here';
   static const skyAsked = 'sky_asked';
+
+  /// What was seen for real and when ("jupiter=2026-12-25;Ori=2026-12-26").
+  static const skySeen = 'sky_seen';
 
   /// The habit picked on the Sunday review to focus on (its id), pinned on Today.
   static const focusHabit = 'focus_habit';

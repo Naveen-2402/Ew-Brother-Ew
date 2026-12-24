@@ -89,6 +89,7 @@ class MainActivity : FlutterActivity() {
             ACTION_OPEN_HABITS -> "openHabits"
             ACTION_OPEN_REVIEW -> "openReview"
             ACTION_OPEN_FOCUS -> "openFocus"
+            ACTION_OPEN_TONIGHT -> "openTonight"
             else -> return false
         }
         // Reopened from Recents: the old widget intent comes back; don't act on it again.
@@ -548,6 +549,9 @@ class MainActivity : FlutterActivity() {
 
         /** Focus timer notifications, the Focus tile and the app shortcut (res/xml/shortcuts.xml). */
         const val ACTION_OPEN_FOCUS = "com.ewbrother.app.OPEN_FOCUS"
+
+        /** The reminder set on the Tonight page. */
+        const val ACTION_OPEN_TONIGHT = "com.ewbrother.app.OPEN_TONIGHT"
         private const val REQ_EXPORT = 41
         private const val REQ_IMPORT = 42
         private const val REQ_NOTIF = 7

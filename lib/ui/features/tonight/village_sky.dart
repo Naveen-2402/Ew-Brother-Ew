@@ -199,6 +199,7 @@ class VillageSkyPainter extends CustomPainter {
     required this.around,
     required this.words,
     required this.chosen,
+    required this.seen,
     required this.time,
     required this.top,
     required Listenable repaint,
@@ -211,6 +212,9 @@ class VillageSkyPainter extends CustomPainter {
 
   /// A [Wanderer], [Star] or [Constellation], or null.
   final Object? chosen;
+
+  /// What the user saw in the real sky, by its key (`skyKey`): the name is gold.
+  final Map<String, String> seen;
   final double Function() time;
 
   /// Down to here stands the page's title.
@@ -438,6 +442,7 @@ class VillageSkyPainter extends CustomPainter {
       Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, top + 24), const [Color(0xD9060A20), Color(0x00060A20)]),
     );
     const low = 0.09;
+    const gold = Color(0xFFFFDC8A);
     final taken = [Rect.fromLTRB(-100, -100, size.width + 100, top)];
     for (final w in now.up) {
       final p = on(now.wanderers[w]!, 0.05);
@@ -451,16 +456,17 @@ class VillageSkyPainter extends CustomPainter {
       final picked = chosen is Constellation && (chosen! as Constellation).id == h.id;
       if (h.rank > rank && !picked) continue;
       final p = on(now.middles[i], low);
-      if (p != null) words.paint(canvas, h.name, p, size: 11.5, color: const Color(0xFFBECDFF), centred: true, taken: taken);
+      if (p != null) words.paint(canvas, h.name, p, size: 11.5, color: seen.containsKey(h.id) ? gold : const Color(0xFFBECDFF), centred: true, taken: taken);
     }
     for (var i = 0; i < now.stars.length && now.map.stars[i].mag < 1.7; i++) {
       final s = now.map.stars[i];
       final p = s.name.isEmpty ? null : on(now.stars[i], low);
       if (p == null) continue;
-      words.paint(canvas, s.name, p + const Offset(9, 1), size: 10, weight: 500, color: const Color(0xFFDDE2F6), taken: taken);
+      final tone = seen.containsKey(s.name) ? gold : const Color(0xFFDDE2F6);
+      words.paint(canvas, s.name, p + const Offset(9, 1), size: 10, weight: 500, color: tone, taken: taken);
     }
   }
 
   @override
-  bool shouldRepaint(VillageSkyPainter old) => old.now != now || old.chosen != chosen || old.top != top;
+  bool shouldRepaint(VillageSkyPainter old) => old.now != now || old.chosen != chosen || old.seen != seen || old.top != top;
 }

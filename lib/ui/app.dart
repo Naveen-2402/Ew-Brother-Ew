@@ -20,6 +20,7 @@ import 'features/tasks/tasks_screen.dart';
 import 'features/tasks/tasks_view_model.dart';
 import 'features/today/today_screen.dart';
 import 'features/today/today_view_model.dart';
+import 'features/tonight/tonight_screen.dart';
 
 class EwApp extends StatelessWidget {
   const EwApp({super.key});
@@ -107,6 +108,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
       'addTask' || 'openTasks' => 1,
       'openHabits' => 2,
       'openReview' => 0, // the Sunday summary: Today, with the week's review on top
+      'openTonight' => 0, // the reminder of the Tonight page
       'openFocus' => 0, // focus timer notifications, tile and app shortcut
       _ => null,
     };
@@ -116,6 +118,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
     _tab.value = tab;
     if (action == 'addTask') showQuickAddTask(context); // the same form as Tasks "+ New"
     if (action == 'openFocus') openFocus(context);
+    if (action == 'openTonight') openTonight(context);
     if (action == 'openReview') {
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewScreen()));
     }

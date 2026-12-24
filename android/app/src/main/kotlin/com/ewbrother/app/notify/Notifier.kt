@@ -54,6 +54,7 @@ object Notifier {
     const val ID_WEEKLY = 4
     private const val ID_FOCUS = 5
     const val ID_FOCUS_DONE = 6
+    private const val ID_SKY = 7
     const val ID_HABIT_BASE = 1000
     const val ID_TASK_BASE = 2_000_000
     const val ID_ALERT_BASE = 4_000_000
@@ -66,6 +67,7 @@ object Notifier {
     /** Activity request (Notifier.openApp uses 1, the widget 2 to 4). */
     private const val REQ_OPEN_REVIEW = 5
     private const val REQ_OPEN_FOCUS = 6
+    private const val REQ_OPEN_TONIGHT = 7
 
     /** Focus timer: the silent countdown, and the end of a session or break with the bell. */
     private const val CH_FOCUS = "focus_timer"
@@ -374,6 +376,36 @@ object Notifier {
         if (passed <= 0) return false
         val expected = kotlin.math.ceil(h.target.toDouble() * passed / slots.size).toInt()
         return h.count >= expected
+    }
+
+    // ---------- the Tonight page's reminder ----------
+
+    /** "The Moon beside Jupiter" at the time picked on the Tonight page; a tap opens the page. */
+    fun postSky(ctx: Context) {
+        if (!canPost(ctx)) return
+        val store = Store(ctx)
+        val text = store.get(Keys.SKY_REMIND_TEXT).split("\n")
+        val title = text[0].ifEmpty { return }
+        val where = text.getOrElse(1) { "Look up" }
+        ensureChannels(ctx)
+        val open = PendingIntent.getActivity(
+            ctx, REQ_OPEN_TONIGHT,
+            Intent(ctx, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_OPEN_TONIGHT)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val b = Notification.Builder(ctx, CH_ALERT)
+            .setSmallIcon(R.drawable.ic_notif)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setContentTitle(title)
+            .setContentText(where)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+        if (NotifCards.on(store)) {
+            NotifCards.apply(ctx, b, NotifCards.Card(bg = R.drawable.notif_bg_night, title = title, sub = where, facts = "Go out and look up"))
+        }
+        nm(ctx).notify(ID_SKY, b.build())
     }
 
     // ---------- task reminder ----------

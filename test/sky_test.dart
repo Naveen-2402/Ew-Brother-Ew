@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 
 import 'package:ew_brother_ew/domain/cities.dart';
 import 'package:ew_brother_ew/domain/sky.dart';
+import 'package:ew_brother_ew/domain/sky_stories.dart';
+import 'package:ew_brother_ew/domain/tonight.dart';
 import 'package:ew_brother_ew/ui/features/tonight/sky_now.dart';
 import 'package:ew_brother_ew/ui/features/tonight/star_chart.dart';
 import 'package:ew_brother_ew/ui/features/tonight/tonight_door.dart';
@@ -90,6 +92,76 @@ void main() {
       expect([0.0, 22.0, 23.0, 90.0, 180.0, 270.0, 359.0].map(compassName), [
         'north', 'north', 'north-east', 'east', 'south', 'west', 'north', //
       ]);
+    });
+  });
+
+  group('One thing a night', () {
+    NightThing over(DateTime now) => nightThing(now, chennai.lat, chennai.lon);
+
+    test('rare nights', () {
+      final red = over(DateTime.utc(2025, 9, 7, 12));
+      expect(red.title, 'The Moon turns red');
+      expect(red.at.difference(DateTime.utc(2025, 9, 7, 18, 12)).inMinutes.abs(), lessThan(15));
+      expect(over(DateTime.utc(2025, 9, 7, 21, 30)).title, isNot('The Moon turns red'));
+      final meeting = over(DateTime.utc(2020, 12, 21, 8));
+      expect(meeting.title, 'Jupiter beside Saturn');
+      expect(meeting.line, contains('one finger'));
+      expect(over(DateTime.utc(2026, 12, 13, 8)).line, contains('Geminids'));
+      expect(over(DateTime.utc(2027, 1, 22, 8)).title, 'The full Moon');
+    });
+
+    test('there is always something, up at that moment, with a story', () {
+      final titles = <String>{};
+      for (final (lat, lon) in const [(13.1, 80.3), (51.5, -0.1), (69.6, 18.9), (-33.9, 151.2)]) {
+        for (var i = 0; i < 365; i += 13) {
+          final now = DateTime.utc(2027, 1, 1, i % 24).add(Duration(days: i));
+          final it = nightThing(now, lat, lon);
+          titles.add(it.title);
+          expect(it.line, isNotEmpty, reason: '${it.title} $now $lat');
+          expect(it.at.isBefore(now), isFalse, reason: '${it.title} $now $lat');
+          expect(it.at.difference(now).inHours, lessThan(40));
+          final target = it.target;
+          expect(target is Wanderer ? target : skyThing(map, target as String), isNotNull, reason: it.title);
+        }
+      }
+      expect(titles.length, greaterThan(12));
+    });
+
+    test('the dark hours of a night', () {
+      final day = Sky.nightOf(DateTime.utc(2026, 12, 25, 17), chennai.lon);
+      expect((day.year, day.month, day.day), (2026, 12, 25));
+      // Half past four in the morning still belongs to the evening before.
+      expect(Sky.nightOf(DateTime.utc(2026, 12, 25, 23), chennai.lon).day, 25);
+      final (:from, :to) = Sky.night(day, chennai.lat, chennai.lon);
+      expect(from.difference(DateTime.utc(2026, 12, 25, 12, 40)).inMinutes.abs(), lessThan(20));
+      expect(to.difference(from).inHours, inInclusiveRange(11, 12));
+      // The midnight sun.
+      final bright = Sky.night(DateTime(2027, 6, 21), 69.6, 18.9);
+      expect(bright.to.difference(bright.from).inHours, 6);
+    });
+
+    test('stories fit the card, and every figure has one', () {
+      for (final h in map.houses) {
+        expect(storyOf(h.id), isNotEmpty, reason: h.name);
+        expect(storyOf(h.id).length, lessThan(190), reason: h.name);
+      }
+      for (final w in Wanderer.night) {
+        expect(storyOf(w), isNotEmpty);
+      }
+      for (final s in map.stars.take(20)) {
+        expect(storyOf(s.name), isNotEmpty, reason: s.name);
+      }
+    });
+
+    test('what was seen is kept', () {
+      const seen = {'jupiter': '2026-12-25', 'Ori': '2026-12-26', 'Alpha Centauri': '2027-01-02'};
+      expect(readSeen(writeSeen(seen)), seen);
+      expect(readSeen(''), isEmpty);
+      expect(readSeen('rubbish;=2026-12-25;Ori=x'), isEmpty);
+      expect(skyThing(map, 'jupiter'), Wanderer.jupiter);
+      expect(skyKey(skyThing(map, 'Ori')!), 'Ori');
+      expect((skyThing(map, 'Alpha Centauri')! as Star).name, 'Alpha Centauri');
+      expect(skyThing(map, ''), isNull);
     });
   });
 
@@ -214,7 +286,7 @@ void main() {
             ..roll = roll
             ..held = roll != 0;
           for (final CustomPainter p in [
-            VillageSkyPainter(now: now, camera: camera, around: around, words: words, chosen: chosen, time: () => 1, top: 92, repaint: repaint),
+            VillageSkyPainter(now: now, camera: camera, around: around, words: words, chosen: chosen, seen: const {'Ori': '2026-12-25', 'Sirius': '2026-12-25'}, time: () => 1, top: 92, repaint: repaint),
             StarChartPainter(now: now, frame: ChartFrame.fit(size, 120, 640), words: words, chosen: chosen),
           ]) {
             final recorder = ui.PictureRecorder();
