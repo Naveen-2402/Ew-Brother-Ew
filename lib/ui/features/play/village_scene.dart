@@ -24,10 +24,11 @@ class VillageLayout {
   VillageLayout({required this.width, required double top, required double text}) {
     unit = math.min(width, 480) / 360;
     head = top + 132 * math.max(unit, text);
-    row = math.max(204 * text, 190 * unit);
+    row = math.max(212 * text, 198 * unit);
     swing = width * 0.24;
-    river = head + 5 * row + 28 * unit;
-    height = head + villagePlaces * row + 28;
+    gap = 124 * unit;
+    river = head + 4.70 * row + 74 * unit;
+    height = head + villagePlaces * row + gap + 10;
   }
 
   final double width;
@@ -38,6 +39,9 @@ class VillageLayout {
   late final double row;
   late final double swing;
   late final double river;
+
+  /// Extra land for the river, between the puzzles and the quick games.
+  late final double gap;
   late final double height;
 
   double get scale => 62 * unit;
@@ -45,14 +49,20 @@ class VillageLayout {
   bool left(int place) => place.isEven;
 
   /// The middle of a place.
-  Offset at(int place) => Offset(width / 2 + (left(place) ? -swing : swing), head + (place + 0.42) * row);
+  Offset at(int place) =>
+      Offset(width / 2 + (left(place) ? -swing : swing), head + (place + 0.42) * row + (place < 5 ? 0 : gap));
 
-  /// The name and the words across the path from it, below where the path comes in.
+  /// The name and the words beside it, level with the building (it stands a little below [at]).
   Rect sign(int place) {
-    final gap = scale * 1.24;
-    final w = math.min(340.0, width / 2 + swing - gap - 12);
-    final x = left(place) ? at(place).dx + gap : at(place).dx - gap - w;
-    return Rect.fromLTWH(x, head + (place + 0.40) * row, w, row * 0.66);
+    final middle = at(place);
+    final far = scale * 1.24;
+    final w = math.min(340.0, width / 2 + swing - far - 12);
+    return Rect.fromLTWH(
+      left(place) ? middle.dx + far : middle.dx - far - w,
+      middle.dy + scale * 0.14 - row * 0.36,
+      w,
+      row * 0.72,
+    );
   }
 }
 
@@ -80,7 +90,8 @@ class VillagePainter extends CustomPainter {
         ..setFloat(3, l.row)
         ..setFloat(4, l.unit)
         ..setFloat(5, l.swing)
-        ..setFloat(6, l.river);
+        ..setFloat(6, l.river)
+        ..setFloat(7, l.gap);
       canvas.drawRect(Offset.zero & size, Paint()..shader = m);
     } else {
       canvas.drawRect(
@@ -90,9 +101,17 @@ class VillagePainter extends CustomPainter {
       canvas.drawRect(Rect.fromLTRB(0, l.head, size.width, size.height), Paint()..color = const Color(0xFF14272A));
       canvas.drawRect(Rect.fromLTRB(0, l.river - 18, size.width, l.river + 18), Paint()..color = const Color(0xFF123350));
       final path = Path()..moveTo(size.width / 2, l.head);
+      var from = Offset(size.width / 2, l.head);
       for (var i = 0; i < villagePlaces; i++) {
-        final door = l.at(i) + Offset(0, l.scale * 0.8);
-        path.quadraticBezierTo(size.width / 2, door.dy - l.row * 0.35, door.dx, door.dy);
+        final roof = l.at(i) - Offset(0, l.scale * 0.7);
+        if (i == 5) {
+          from += Offset(0, l.gap); // straight over the river first
+          path.lineTo(from.dx, from.dy);
+        }
+        final half = (from.dy + roof.dy) / 2;
+        path.cubicTo(from.dx, half, roof.dx, half, roof.dx, roof.dy);
+        from = l.at(i) + Offset(0, l.scale * 0.8);
+        path.lineTo(from.dx, from.dy);
       }
       canvas.drawPath(
         path,
@@ -107,7 +126,7 @@ class VillagePainter extends CustomPainter {
       final words = l.sign(i);
       canvas.save();
       canvas.translate(words.center.dx, words.center.dy);
-      canvas.scale(words.width * 0.66, words.height * 0.72);
+      canvas.scale(words.width * 0.66, words.height * 0.68);
       canvas.drawCircle(
         Offset.zero,
         1,
@@ -221,7 +240,7 @@ const _letters = [
 
 /// A game's name as solid letters standing in the meadow.
 class NamePainter extends CustomPainter {
-  NamePainter({required this.place, required this.name, required this.fontSize, required this.light, required this.shader});
+  NamePainter({required this.place, required this.name, required this.fontSize, required this.light, required this.shader, this.align = TextAlign.left});
 
   final int place;
 
@@ -233,22 +252,27 @@ class NamePainter extends CustomPainter {
   final double light;
   final ui.FragmentShader? shader;
 
+  /// Toward the building the name belongs to.
+  final TextAlign align;
+
   /// Height of one line, in font sizes.
   static const _tall = 0.94;
 
-  static TextPainter _text(String name, double fontSize, Color color, [List<Shadow>? shadows]) => TextPainter(
+  static TextPainter _text(String name, double fontSize, Color color, {List<Shadow>? shadows, TextAlign align = TextAlign.left}) =>
+      TextPainter(
         text: TextSpan(
           text: name,
           style: ewText(fontSize, 800, width: 75, color: color, height: _tall).copyWith(shadows: shadows),
         ),
+        textAlign: align,
         textDirection: TextDirection.ltr,
       )..layout();
 
-  /// The biggest letters up to [most] that fit in [width], and the size they take.
+  /// The biggest letters up to [most] px that fit in [width], and the size they take.
   static (double fontSize, Size size) fit(String name, double most, double width) {
     final t = _text(name, most, const Color(0xFFFFFFFF));
     final k = math.min(1.0, width / t.width);
-    final size = Size(width, t.height * k);
+    final size = Size(t.width * k, t.height * k);
     t.dispose();
     return (most * k, size);
   }
@@ -258,7 +282,7 @@ class NamePainter extends CustomPainter {
     final look = _letters[place];
     final deep = fontSize * 0.13;
     void draw(Color color, Offset at, [List<Shadow>? shadows]) {
-      final t = _text(name, fontSize, color, shadows);
+      final t = _text(name, fontSize, color, shadows: shadows, align: align);
       t.paint(canvas, at);
       t.dispose();
     }

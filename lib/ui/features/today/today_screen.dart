@@ -13,11 +13,13 @@ import '../../core/widgets/celebrate.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/mascot.dart';
 import '../focus/focus_card.dart';
+import '../focus/scene_tools.dart';
 import '../habits/habit_editor.dart';
 import '../settings/permissions_screen.dart';
 import '../settings/settings_screen.dart';
 import '../tasks/task_review_sheet.dart';
 import '../tasks/task_sheets.dart';
+import 'sky_scene.dart';
 import 'today_alerts.dart';
 import 'today_view_model.dart';
 
@@ -30,15 +32,105 @@ class TodayScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final vm = context.watch<TodayViewModel>();
     final perms = context.select<AppController, bool>((a) => a.permissions.counting);
-    final now = DateTime.now();
 
-    return SafeArea(
-      bottom: false,
-      child: RefreshIndicator(
-        onRefresh: vm.load,
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 32),
+    return ScenePage(
+      onRefresh: vm.load,
+      scene: _SkyHeader(vm: vm, page: context.ew.bg),
+      children: [
+        if (!perms) const _SetupBanner(),
+        if (vm.freshStart != null) _FreshStart(line: vm.freshStart!, onClose: vm.closeFreshStart),
+        FadeSlideIn(index: 1, child: _Figures(vm: vm)),
+        if (vm.loaded) FadeSlideIn(index: 2, child: FocusCard(run: vm.focusRun, today: vm.focusDay)),
+        SectionTitle(
+          'Top 3 today',
+          trailing: TextButton(
+            onPressed: () => context.read<TabIndex>().value = 1,
+            child: const Text('All tasks'),
+          ),
+        ),
+        if (vm.loaded && vm.top.isEmpty)
+          EmptyState(line: 'No tasks yet.', action: 'Add a task', onPressed: () => showQuickAddTask(context))
+        else
+          for (final (i, t) in vm.top.indexed)
+            FadeSlideIn(key: ValueKey('top-${t.id}'), index: 2 + i, child: _TaskRow(task: t, onTap: () => vm.toggleTask(t))),
+        if (vm.oldTasks.isNotEmpty) _ReviewCard(tasks: vm.oldTasks),
+        SectionTitle(
+          'Habits',
+          trailing: TextButton(
+            onPressed: () => context.read<TabIndex>().value = 2,
+            child: const Text('All habits'),
+          ),
+        ),
+        if (vm.loaded && (vm.weekDue > 0 || vm.pausedToday > 0))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+            child: Text(
+              [
+                if (vm.weekDue > 0) 'This week: ${vm.weekDone} of ${vm.weekDue}',
+                if (vm.pausedToday > 0) '${vm.pausedToday} paused',
+              ].join(' · '),
+              style: context.type.bodySmall,
+            ),
+          ),
+        if (vm.focus != null) _FocusCard(status: vm.focus!),
+        if (vm.loaded && vm.habitCount == 0)
+          EmptyState(line: 'No habits yet.', action: 'Add a habit', onPressed: () => showHabitEditor(context))
+        else if (vm.loaded && vm.habitList.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            child: Text(
+              vm.pausedToday > 0 ? 'No habits due today.' : 'Rest day: no habits due today.',
+              style: context.type.bodyMedium,
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final h in vm.habitList)
+                  _HabitChip(key: ValueKey(h.habit.id), status: h, onTap: () => vm.toggleHabit(h)),
+              ],
+            ),
+          ),
+        const TodayAlerts(),
+      ],
+    );
+  }
+}
+
+/// The top of Today under the village sky: it follows the clock, and a storm gathers as the reels
+/// near the limit. Always in the night colours, light on the sky, whatever the app's theme.
+class _SkyHeader extends StatelessWidget {
+  const _SkyHeader({required this.vm, required this.page});
+
+  final TodayViewModel vm;
+
+  /// The page's own colour, which the meadow runs out into.
+  final Color page;
+
+  /// From the horizon to the end of the meadow.
+  static const _land = 72.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: SkyScene(
+            storm: vm.loaded ? stormFor(vm.reelDay.total, vm.settings.softLimit) : 0,
+            land: _land,
+            front: (light, _, _) => RepaintBoundary(
+              child: CustomPaint(painter: VillageHillPainter(light: light, land: _land, page: page)),
+            ),
+          ),
+        ),
+        Column(
           children: [
+            SizedBox(height: MediaQuery.paddingOf(context).top),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
               child: Row(
@@ -59,7 +151,7 @@ class TodayScreen extends StatelessWidget {
                         children: [
                           Text(
                             '${weekdayLong[now.weekday - 1]}, ${now.day} ${monthLong[now.month - 1]}',
-                            style: context.type.titleSmall,
+                            style: skyText(14, 620),
                           ),
                           if (vm.loaded)
                             AnimatedSwitcher(
@@ -73,7 +165,7 @@ class TodayScreen extends StatelessWidget {
                                 key: ValueKey(vm.speech),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: context.type.bodySmall,
+                                style: skyText(12.5, 520, height: 1.3),
                               ),
                             ),
                         ],
@@ -85,6 +177,7 @@ class TodayScreen extends StatelessWidget {
                     tooltip: 'Settings',
                     iconSize: 26,
                     constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                    color: context.ew.text,
                     icon: const Icon(Icons.tune_rounded),
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
@@ -93,69 +186,11 @@ class TodayScreen extends StatelessWidget {
                 ],
               ),
             ),
-            if (!perms) const _SetupBanner(),
-            if (vm.freshStart != null) _FreshStart(line: vm.freshStart!, onClose: vm.closeFreshStart),
             FadeSlideIn(child: _ReelBlock(vm: vm)),
-            FadeSlideIn(index: 1, child: _Figures(vm: vm)),
-            if (vm.loaded) FadeSlideIn(index: 2, child: FocusCard(run: vm.focusRun, today: vm.focusDay)),
-            SectionTitle(
-              'Top 3 today',
-              trailing: TextButton(
-                onPressed: () => context.read<TabIndex>().value = 1,
-                child: const Text('All tasks'),
-              ),
-            ),
-            if (vm.loaded && vm.top.isEmpty)
-              EmptyState(line: 'No tasks yet.', action: 'Add a task', onPressed: () => showQuickAddTask(context))
-            else
-              for (final (i, t) in vm.top.indexed)
-                FadeSlideIn(key: ValueKey('top-${t.id}'), index: 2 + i, child: _TaskRow(task: t, onTap: () => vm.toggleTask(t))),
-            if (vm.oldTasks.isNotEmpty) _ReviewCard(tasks: vm.oldTasks),
-            SectionTitle(
-              'Habits',
-              trailing: TextButton(
-                onPressed: () => context.read<TabIndex>().value = 2,
-                child: const Text('All habits'),
-              ),
-            ),
-            if (vm.loaded && (vm.weekDue > 0 || vm.pausedToday > 0))
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: Text(
-                  [
-                    if (vm.weekDue > 0) 'This week: ${vm.weekDone} of ${vm.weekDue}',
-                    if (vm.pausedToday > 0) '${vm.pausedToday} paused',
-                  ].join(' · '),
-                  style: context.type.bodySmall,
-                ),
-              ),
-            if (vm.focus != null) _FocusCard(status: vm.focus!),
-            if (vm.loaded && vm.habitCount == 0)
-              EmptyState(line: 'No habits yet.', action: 'Add a habit', onPressed: () => showHabitEditor(context))
-            else if (vm.loaded && vm.habitList.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                child: Text(
-                  vm.pausedToday > 0 ? 'No habits due today.' : 'Rest day: no habits due today.',
-                  style: context.type.bodyMedium,
-                ),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final h in vm.habitList)
-                      _HabitChip(key: ValueKey(h.habit.id), status: h, onTap: () => vm.toggleHabit(h)),
-                  ],
-                ),
-              ),
-            const TodayAlerts(),
+            const SizedBox(height: _land + 40),
           ],
         ),
-      ),
+      ],
     );
   }
 }
@@ -338,7 +373,10 @@ class _ReelBlock extends StatelessWidget {
                 child: Text(
                   '$total',
                   key: ValueKey(total),
-                  style: context.type.displayLarge?.copyWith(color: color),
+                  style: context.type.displayLarge?.copyWith(
+                    color: color,
+                    shadows: const [Shadow(color: Color(0x80100A1C), blurRadius: 14)],
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -348,8 +386,8 @@ class _ReelBlock extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('reels today', style: context.type.titleMedium),
-                      Text(moodLine(vm.mood), style: context.type.bodySmall),
+                      Text('reels today', style: skyText(16, 620)),
+                      Text(moodLine(vm.mood), style: skyText(12.5, 520, height: 1.3)),
                     ],
                   ),
                 ),
@@ -364,7 +402,7 @@ class _ReelBlock extends StatelessWidget {
             curve: Curves.easeOutCubic,
             builder: (_, v, _) => CustomPaint(
               size: const Size(double.infinity, 18),
-              painter: _TickRulerPainter(value: v, fill: color, empty: c.surfaceHigh),
+              painter: _TickRulerPainter(value: v, fill: color, empty: c.text.withValues(alpha: 0.28)),
             ),
           ),
           const SizedBox(height: 10),
@@ -376,7 +414,7 @@ class _ReelBlock extends StatelessWidget {
               const Spacer(),
               Text(
                 s.limitOn ? 'limit ${s.limitToday}' : 'no limit',
-                style: context.type.labelMedium,
+                style: skyText(13, 600),
               ),
             ],
           ),
@@ -431,8 +469,8 @@ class _AppCount extends StatelessWidget {
       children: [
         Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 6),
-        Text('$label ', style: context.type.labelMedium),
-        Text('$value', style: context.type.labelLarge),
+        Text('$label ', style: skyText(13, 560)),
+        Text('$value', style: skyText(15, 680)),
       ],
     );
   }
@@ -458,7 +496,7 @@ class _MonitorPill extends StatelessWidget {
         height: 48,
         child: Center(
           child: Material(
-            color: tone.withValues(alpha: 0.12),
+            color: const Color(0x66130E22), // dark glass on the sky
             shape: const StadiumBorder(),
             child: InkWell(
               customBorder: const StadiumBorder(),

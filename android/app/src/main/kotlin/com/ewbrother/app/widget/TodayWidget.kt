@@ -28,6 +28,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.ewbrother.app.MainActivity
 import com.ewbrother.app.R
+import com.ewbrother.app.art.IceArt
 import com.ewbrother.app.art.NightArt
 import com.ewbrother.app.data.Keys
 import com.ewbrother.app.data.LogicalDay
@@ -35,16 +36,19 @@ import com.ewbrother.app.data.Store
 import com.ewbrother.app.notify.ActionReceiver
 import com.ewbrother.app.notify.Notifier
 import com.ewbrother.app.overlay.OverlayStyle
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * F7: home screen widget: the village at night. Reels today are a moon that fills up toward the limit
  * (cream, amber past 60%, red past 85%, the floating counter's steps). Each habit is a window that
  * lights up when it's done (habits done several times a day fill up with light, with − and +), and
- * the village lights up with them. The top tasks are rows. Tap a task or habit to tick it, tap again
+ * the village lights up with them. The top tasks are rows. Habits and tasks stand on frozen ice
+ * (art/IceArt.kt): the lake by the village on the large one, a sheet on the medium one. Tap a task or habit to tick it, tap again
  * to untick. The section titles open the Habits and Tasks tabs, + adds a task, the moon opens the app.
- * The picture is painted here (art/NightArt.kt) as a bitmap; nothing on the widget moves.
+ * The pictures are painted here (art/NightArt.kt) as bitmaps; nothing on the widget moves.
  *
  * Three layouts by size: small (moon only), medium (moon, 2 tasks, 2 habits, +) and large
  * (up to 4 habits in 2 columns, then tasks in the rows left: 4 rows in all). Android 12+
@@ -127,6 +131,14 @@ class TodayWidget : AppWidgetProvider() {
 
         // Broadcast requests: fixed rows 3000+ (tasks), 3100+ / 3200+ / 3300+ (habit, −, +).
         private const val REQ_LIST_TEMPLATE = 3400
+
+        // Text on the ice (the layouts have ice_ink and ice_head in colors.xml).
+        private val ICE_INK = Color.parseColor("#0B2438")
+        private val ICE_HEAD = Color.parseColor("#123C5A")
+        private val ICE_DIM = Color.parseColor("#2C4C64")
+        private val ICE_WARM = Color.parseColor("#5E3200")
+        private val ICE_DONE = Color.parseColor("#0E4422")
+
         private val TRACK = Color.parseColor("#33283F") // surface_high
 
         // Below these sizes (dp) the smaller layouts are used.
@@ -135,6 +147,9 @@ class TodayWidget : AppWidgetProvider() {
 
         /** Height of the picture behind the large widget's header (w_scene in widget_today*.xml). */
         private const val LARGE_STRIP = 70
+
+        /** Room above the ice for the snow on its shore: w_ice starts this much higher than the strip ends. */
+        private const val SNOW = 6
 
         @Volatile
         private var lastPush = 0L
@@ -214,6 +229,7 @@ class TodayWidget : AppWidgetProvider() {
             val scroll = size == Size.LARGE && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val v = RemoteViews(ctx.packageName, if (scroll) R.layout.widget_today_scroll else size.layout)
             v.setImageViewBitmap(R.id.w_scene, scene(ctx, size, w, h, d))
+            if (size == Size.LARGE) v.setImageViewBitmap(R.id.w_ice, iceBitmap(ctx, w, h))
             v.setImageViewBitmap(R.id.w_ring, moonBitmap(ctx, d, caption = size != Size.LARGE))
             v.setContentDescription(R.id.w_ring, "${d.reels} reels today. Opens the app.")
             v.setOnClickPendingIntent(R.id.w_header, Notifier.openApp(ctx))
@@ -232,10 +248,10 @@ class TodayWidget : AppWidgetProvider() {
                 v.setViewVisibility(R.id.w_habits_head, habitsHead)
                 v.setViewVisibility(R.id.w_habits, habitsHead)
                 v.setTextViewText(R.id.w_habits_head, "Habits · ${d.habits.count { it.done }} of ${d.habits.size} done  ›")
-                v.setTextColor(R.id.w_habits_head, OverlayStyle.WINDOW_LIGHT)
+                v.setTextColor(R.id.w_habits_head, ICE_WARM)
                 v.setOnClickPendingIntent(R.id.w_habits_head, openIntent(ctx, MainActivity.ACTION_OPEN_HABITS, REQ_OPEN_HABITS))
                 v.setTextViewText(R.id.w_tasks_head, if (d.tasksLeft == 0) "Tasks · all done  ›" else "Tasks · ${d.tasksLeft} left  ›")
-                v.setTextColor(R.id.w_tasks_head, if (d.tasksLeft == 0) OverlayStyle.PISTA else OverlayStyle.NIGHT_TEXT)
+                v.setTextColor(R.id.w_tasks_head, if (d.tasksLeft == 0) ICE_DONE else ICE_HEAD)
                 v.setOnClickPendingIntent(R.id.w_tasks_head, openIntent(ctx, MainActivity.ACTION_OPEN_TASKS, REQ_OPEN_TASKS))
             }
             v.setViewVisibility(R.id.w_empty, if (d.tasks.isEmpty()) View.VISIBLE else View.GONE)
@@ -323,12 +339,12 @@ class TodayWidget : AppWidgetProvider() {
                 struck.setSpan(StrikethroughSpan(), 0, struck.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 v.setImageViewResource(icon, R.drawable.ic_w_done)
                 v.setTextViewText(text, struck)
-                v.setTextColor(text, OverlayStyle.NIGHT_DIM)
+                v.setTextColor(text, ICE_DIM)
                 v.setContentDescription(row, "Done today: ${t.title}. Tap to untick.")
             } else {
-                v.setImageViewResource(icon, if (t.starred) R.drawable.ic_w_star else R.drawable.ic_w_circle)
+                v.setImageViewResource(icon, if (t.starred) R.drawable.ic_w_star else R.drawable.ic_w_circle_ice)
                 v.setTextViewText(text, t.title)
-                v.setTextColor(text, OverlayStyle.CHALK)
+                v.setTextColor(text, ICE_INK)
                 v.setContentDescription(row, "Tick task: ${t.title}")
             }
             tap.set(v, row, action, t.id, request)
@@ -349,7 +365,7 @@ class TodayWidget : AppWidgetProvider() {
                 else -> v.setImageViewResource(tick, R.drawable.ic_w_window)
             }
             v.setTextViewText(text, h.name)
-            v.setTextColor(text, if (h.done) OverlayStyle.WINDOW_LIGHT else OverlayStyle.CHALK)
+            v.setTextColor(text, if (h.done) ICE_WARM else ICE_INK)
             v.setInt(cell, "setBackgroundResource", if (h.done) R.drawable.widget_chip_done_bg else R.drawable.widget_chip_bg)
             v.setContentDescription(
                 cell,
@@ -382,12 +398,12 @@ class TodayWidget : AppWidgetProvider() {
 
         /** Painted scenes by size, moon colour and lit windows, so a new reel only repaints the moon. */
         private val scenes = object : LinkedHashMap<String, Bitmap>(8, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 4
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > 5
         }
 
         /**
          * The village behind the widget, [w] x [h] dp (0 = unknown). Large: only the strip behind the
-         * header, the layout's own night colour goes on below. The layouts stretch it to the exact size.
+         * header, the ice ([iceBitmap]) goes on below. The layouts stretch it to the exact size.
          * The moon's light is painted at the moon's place in the layout.
          */
         @Synchronized
@@ -446,15 +462,69 @@ class TodayWidget : AppWidgetProvider() {
             }
             if (size != Size.LARGE) NightArt.ground(c, width, height, ground, n)
             if (size == Size.MEDIUM) {
-                // Tasks and habits stand on the right: dim the village behind them.
-                c.drawPaint(
-                    Paint().apply {
-                        shader = LinearGradient(
-                            88f, 0f, 124f, 0f, NightArt.col(0x090E1E, 0f), NightArt.col(0x090E1E, 0.84f), Shader.TileMode.CLAMP,
-                        )
-                    },
-                )
+                // Tasks and habits stand on a sheet of ice, the village blurred behind it.
+                val left = 94f
+                val sheet = RectF(left, 6f, width - 6, height - 6)
+                val hazy = Bitmap.createScaledBitmap(bmp, max(1, bmp.width / 18), max(1, bmp.height / 18), true)
+                c.save()
+                c.clipPath(Path().apply { addRoundRect(sheet, 18f, 18f, Path.Direction.CW) })
+                c.drawBitmap(hazy, null, RectF(0f, 0f, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+                c.translate(left, 6f)
+                IceArt.sheet(c, sheet.width(), sheet.height(), 17, frostTop = true)
+                c.restore()
+                hazy.recycle()
+                val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.2f
+                    shader = LinearGradient(
+                        0f, sheet.top, 0f, sheet.bottom,
+                        NightArt.col(0xFFFFFF, 0.95f), NightArt.col(0xFFFFFF, 0.35f), Shader.TileMode.CLAMP,
+                    )
+                }
+                sheet.inset(0.6f, 0.6f)
+                c.drawRoundRect(sheet, 17.4f, 17.4f, rim)
             }
+            scenes[key] = bmp
+            return bmp
+        }
+
+        /** The frozen lake below the strip of the large widget ([w] x [h] dp, 0 = unknown), snow on its shore. */
+        @Synchronized
+        private fun iceBitmap(ctx: Context, w: Int, h: Int): Bitmap {
+            val known = w > 0 && h > 0
+            val dw = if (known) w.coerceIn(200, 480) else 340
+            val dh = if (known) (h - LARGE_STRIP).coerceIn(190, 620) else 230
+            val key = "ice/$dw/$dh"
+            scenes[key]?.let { return it }
+
+            val width = dw.toFloat()
+            val height = dh.toFloat()
+            // Big widgets get fewer pixels per dp, to keep the update small.
+            val scale = min(ctx.resources.displayMetrics.density.coerceIn(1f, 2f), sqrt(450_000f / (width * height)))
+            val bmp = Bitmap.createBitmap(
+                (dw * scale).roundToInt(), ((dh + SNOW) * scale).roundToInt(), Bitmap.Config.ARGB_8888,
+            )
+            val c = Canvas(bmp)
+            c.scale(scale, scale)
+            c.translate(0f, SNOW.toFloat())
+            val r = ctx.resources.getDimension(R.dimen.widget_radius) / ctx.resources.displayMetrics.density
+            c.clipPath(
+                Path().apply {
+                    addRoundRect(
+                        RectF(0f, -SNOW.toFloat(), width, height), floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r), Path.Direction.CW,
+                    )
+                },
+            )
+            c.drawRect(
+                0f, 0f, width, height,
+                Paint().apply {
+                    shader = LinearGradient(
+                        0f, 0f, 0f, height, NightArt.col(0x2E5C86), NightArt.col(0x123450), Shader.TileMode.CLAMP,
+                    )
+                },
+            )
+            IceArt.sheet(c, width, height, 7, frostTop = false)
+            IceArt.snow(c, width, 0f)
             scenes[key] = bmp
             return bmp
         }

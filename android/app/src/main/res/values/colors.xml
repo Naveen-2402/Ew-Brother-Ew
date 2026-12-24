@@ -13,8 +13,9 @@
     <color name="night_ground">#0E1830</color>
     <color name="night_deep">#080E1E</color>
     <color name="night_text">#C4D2E6</color>
-    <color name="night_line">#38BECDF0</color>
-    <color name="night_pressed">#33BECDF0</color>
-    <color name="window_wash">#4DFFAA46</color>
-    <color name="window_pressed">#66FFAA46</color>
+    <!-- Its frozen lake (art/IceArt.kt): text, panes and their bright edge -->
+    <color name="ice_ink">#0B2438</color>
+    <color name="ice_head">#123C5A</color>
+    <color name="ice_edge">#D9FFFFFF</color>
+    <color name="ice_pressed">#CCFFFFFF</color>
 </resources>

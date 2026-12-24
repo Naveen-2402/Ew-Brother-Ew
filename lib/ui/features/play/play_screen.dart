@@ -251,15 +251,9 @@ class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
                 ),
               ),
               for (var i = 0; i < games.length; i++) ...[
-                if (i == 0 || i == 5)
-                  Positioned(
-                    left: l.sign(i).left + (i == 0 ? 24 * l.unit : 0), // clear of the path
-                    bottom: l.height - l.sign(i).top + 4,
-                    child: Text(i == 0 ? 'Endless puzzles' : 'Quick games', style: skyText(13, 640)),
-                  ),
                 // The building opens the game too; the words speak for both.
                 Positioned.fromRect(
-                  rect: Rect.fromCenter(center: l.at(i), width: l.scale * 2.1, height: l.row * 0.94),
+                  rect: Rect.fromCenter(center: l.at(i), width: l.scale * 2.1, height: l.row * 0.8),
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     excludeFromSemantics: true,
@@ -269,10 +263,11 @@ class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
                 Positioned.fromRect(
                   rect: l.sign(i),
                   child: OverflowBox(
-                    alignment: Alignment.topLeft,
                     maxHeight: double.infinity,
                     child: _Words(
                       place: i,
+                      left: l.left(i),
+                      heading: i == 0 ? 'Endless puzzles' : (i == 5 ? 'Quick games' : null),
                       game: games[i],
                       light: lights[i],
                       letters: _name,
@@ -301,11 +296,13 @@ int solvedCount(int mask) {
   return n;
 }
 
-/// Across the path from a place: its name in letters made of what the game is made of, what you do
+/// Beside a place, against the side of its building: its name in letters made of what the game is made of, what you do
 /// there and how far you are, straight on the meadow. A lantern lights once you've started.
 class _Words extends StatefulWidget {
   const _Words({
     required this.place,
+    required this.left,
+    required this.heading,
     required this.game,
     required this.light,
     required this.letters,
@@ -316,6 +313,12 @@ class _Words extends StatefulWidget {
   });
 
   final int place;
+
+  /// The building stands on the left of the words.
+  final bool left;
+
+  /// Opens a new part of the village.
+  final String? heading;
   final _Game game;
   final double light;
   final ui.FragmentShader? letters;
@@ -348,10 +351,12 @@ class _WordsState extends State<_Words> {
       (game.title.contains('\n') ? 33 : 42) * math.max(widget.unit, scale),
       widget.width - 4,
     );
+    final align = widget.left ? TextAlign.left : TextAlign.right;
+    final heading = widget.heading;
     final color = started ? c.warn : c.text.withValues(alpha: 0.85);
     return Semantics(
       button: true,
-      label: '${game.title.replaceAll('\n', ' ')}. ${game.body} $level${p != null && started ? ' stars' : ''}',
+      label: '${heading == null ? '' : '$heading. '}${game.title.replaceAll('\n', ' ')}. ${game.body} $level${p != null && started ? ' stars' : ''}',
       excludeSemantics: true,
       onTap: widget.onTap,
       child: GestureDetector(
@@ -365,8 +370,14 @@ class _WordsState extends State<_Words> {
           duration: const Duration(milliseconds: 110),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: widget.left ? CrossAxisAlignment.start : CrossAxisAlignment.end,
             children: [
+              // As wide as the words may be, so they all start at the same edge.
+              SizedBox(width: widget.width),
+              if (heading != null) ...[
+                Text(heading, style: skyText(13, 640)),
+                const SizedBox(height: 5),
+              ],
               RepaintBoundary(
                 child: CustomPaint(
                   size: box,
@@ -376,13 +387,15 @@ class _WordsState extends State<_Words> {
                     fontSize: fontSize,
                     light: widget.light,
                     shader: widget.letters,
+                    align: align,
                   ),
                 ),
               ),
               SizedBox(height: fontSize * 0.13 + 7),
-              Text(game.body, style: skyText(13, 520, height: 1.3)),
+              Text(game.body, textAlign: align, style: skyText(13, 520, height: 1.3)),
               const SizedBox(height: 7),
               Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   CustomPaint(size: const Size(14, 20), painter: LanternPainter(lit: started)),
                   const SizedBox(width: 8),

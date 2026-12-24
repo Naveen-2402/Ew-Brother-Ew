@@ -25,7 +25,7 @@
         <item name="android:layout_width">16dp</item>
         <item name="android:layout_height">16dp</item>
         <item name="android:layout_marginEnd">9dp</item>
-        <item name="android:src">@drawable/ic_w_circle</item>
+        <item name="android:src">@drawable/ic_w_circle_ice</item>
     </style>
 
     <style name="WidgetTaskText">
@@ -34,20 +34,20 @@
         <item name="android:layout_weight">1</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
-        <item name="android:textColor">@color/chalk</item>
+        <item name="android:textColor">@color/ice_ink</item>
         <item name="android:textSize">13sp</item>
     </style>
 
     <!-- "Habits · 2 of 4 done ›" / "Tasks · 3 left ›": tap opens that tab. -->
     <style name="WidgetSectionHead">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">22dp</item>
+        <item name="android:layout_height">20dp</item>
         <item name="android:layout_marginTop">2dp</item>
         <item name="android:gravity">center_vertical</item>
         <item name="android:paddingStart">2dp</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
-        <item name="android:textColor">@color/night_text</item>
+        <item name="android:textColor">@color/ice_head</item>
         <item name="android:textSize">12sp</item>
         <item name="android:textStyle">bold</item>
     </style>
@@ -79,7 +79,7 @@
         <item name="android:layout_height">wrap_content</item>
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
-        <item name="android:textColor">@color/chalk</item>
+        <item name="android:textColor">@color/ice_ink</item>
         <item name="android:textSize">12.5sp</item>
     </style>
 
@@ -87,7 +87,7 @@
         <item name="android:layout_width">26dp</item>
         <item name="android:layout_height">26dp</item>
         <item name="android:padding">5dp</item>
-        <item name="android:background">@drawable/widget_chip_bg</item>
+        <item name="android:background">@drawable/widget_step_bg</item>
         <item name="android:visibility">gone</item>
     </style>
 

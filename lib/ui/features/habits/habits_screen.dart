@@ -10,12 +10,16 @@ import '../../core/habit_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/celebrate.dart';
 import '../../core/widgets/common.dart';
+import '../focus/scene_tools.dart';
+import '../today/sky_scene.dart';
+import 'garden_scene.dart';
 import 'habit_detail.dart';
 import 'habit_editor.dart';
 import 'habits_view_model.dart';
 import 'pause_sheet.dart';
 
-/// One tap anywhere on a habit ticks today. Long-press edits (and pauses).
+/// The garden on top (garden_scene.dart), then the list. One tap anywhere on a habit ticks today.
+/// Long-press edits (and pauses).
 /// Flat ruled rows instead of cards; the 7-day strip reads like a calendar line. Under it, this
 /// week's ring and how many times it was ever done. A paused habit is faded with Resume.
 class HabitsScreen extends StatelessWidget {
@@ -28,64 +32,67 @@ class HabitsScreen extends StatelessWidget {
     final c = context.ew;
     final week = vm.week;
 
-    return SafeArea(
-      bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 32),
-        children: [
+    return ScenePage(
+      scene: HabitGarden(
+        habits: vm.habits,
+        today: vm.app.today,
+        page: c.bg,
+        onPlant: (h) => showHabitDetail(context, h, vm.app.today),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 8, 4),
+          child: Row(
+            children: [
+              Expanded(child: Text('Habits', style: skyText(28, 720, height: 1.1))),
+              TextButton.icon(
+                style: TextButton.styleFrom(backgroundColor: const Color(0x66130E22)), // dark glass on the sky
+                onPressed: () => showHabitEditor(context),
+                icon: const Icon(Icons.add_rounded, size: 20),
+                label: const Text('New'),
+              ),
+            ],
+          ),
+        ),
+      ),
+      children: [
+        if (vm.loaded && vm.dueToday > 0)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 8, 4),
-            child: Row(
-              children: [
-                Expanded(child: Text('Habits', style: context.type.headlineMedium)),
-                TextButton.icon(
-                  onPressed: () => showHabitEditor(context),
-                  icon: const Icon(Icons.add_rounded, size: 20),
-                  label: const Text('New'),
-                ),
-              ],
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: _DayTally(done: vm.doneToday, total: vm.dueToday),
+          ),
+        if (vm.loaded && !tipSeen && vm.habits.any((s) => s.habit.why == null))
+          _WhyTip(onDone: () => vm.app.remember({SettingsKeys.tipWhySeen: '1'})),
+        if (vm.loaded && vm.habits.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+            child: Text(
+              'No habits yet. Start with one small one.',
+              style: context.type.bodyLarge?.copyWith(color: c.muted),
             ),
           ),
-          if (vm.loaded && vm.dueToday > 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: _DayTally(done: vm.doneToday, total: vm.dueToday),
+        for (var i = 0; i < vm.habits.length; i++) ...[
+          if (i > 0) Divider(indent: 82, endIndent: 20, color: c.surfaceHigh),
+          FadeSlideIn(
+            key: ValueKey('habit-${vm.habits[i].habit.id}'),
+            index: i,
+            child: _HabitRow(
+              status: vm.habits[i],
+              today: vm.app.today,
+              week: week,
+              onTap: () => vm.toggle(vm.habits[i]),
+              onMinus: () => vm.decrement(vm.habits[i]),
+              onDetail: () => showHabitDetail(context, vm.habits[i], vm.app.today),
             ),
-          if (vm.loaded && !tipSeen && vm.habits.any((s) => s.habit.why == null))
-            _WhyTip(onDone: () => vm.app.remember({SettingsKeys.tipWhySeen: '1'})),
-          if (vm.loaded && vm.habits.isEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-              child: Text(
-                'No habits yet. Start with one small one.',
-                style: context.type.bodyLarge?.copyWith(color: c.muted),
-              ),
-            ),
-          for (var i = 0; i < vm.habits.length; i++) ...[
-            if (i > 0) Divider(indent: 82, endIndent: 20, color: c.surfaceHigh),
-            FadeSlideIn(
-              key: ValueKey('habit-${vm.habits[i].habit.id}'),
-              index: i,
-              child: _HabitRow(
-                status: vm.habits[i],
-                today: vm.app.today,
-                week: week,
-                onTap: () => vm.toggle(vm.habits[i]),
-                onMinus: () => vm.decrement(vm.habits[i]),
-                onDetail: () => showHabitDetail(context, vm.habits[i], vm.app.today),
-              ),
-            ),
-          ],
-          if (vm.loaded && vm.habits.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-              child: Text(
-                'Tap to tick today (or add one). Tap the streak for history. Long-press to edit or pause.',
-                style: context.type.bodySmall,
-              ),
-            ),
+          ),
         ],
-      ),
+        if (vm.loaded && vm.habits.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+            child: Text(
+              'Tap to tick today (or add one). Tap the streak for history. Long-press to edit or pause.',
+              style: context.type.bodySmall,
+            ),
+          ),
+      ],
     );
   }
 }

@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:ew_brother_ew/domain/games.dart';
+import 'package:ew_brother_ew/domain/models.dart';
 import 'package:ew_brother_ew/domain/puzzles/ice_slide.dart';
 import 'package:ew_brother_ew/domain/puzzles/jugs.dart';
 import 'package:ew_brother_ew/domain/puzzles/towers.dart';
 import 'package:ew_brother_ew/domain/puzzles/twin_walkers.dart';
+import 'package:ew_brother_ew/ui/features/habits/garden_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/clock_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/forge_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/ice_scene.dart';
@@ -13,6 +15,7 @@ import 'package:ew_brother_ew/ui/features/play/star_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/town_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/twin_scene.dart';
 import 'package:ew_brother_ew/ui/features/play/village_scene.dart';
+import 'package:ew_brother_ew/ui/features/today/sky_scene.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -290,9 +293,106 @@ void main() {
             expect(sign.right, lessThanOrEqualTo(width - 8), reason: '$width');
             expect(sign.width, greaterThan(140), reason: '$width');
             expect((l.at(i).dx - sign.center.dx).abs() - sign.width / 2, greaterThan(l.scale), reason: '$width');
+            // Level with the building, and clear of the next row's words.
+            expect((sign.center.dy - l.at(i).dy).abs(), lessThan(l.scale * 0.2), reason: '$width');
+            if (i > 0) expect(sign.top, greaterThan(l.sign(i - 1).bottom + 40), reason: '$width');
+          }
+          expect(l.river, greaterThan(l.at(4).dy + l.scale), reason: '$width');
+          expect(l.river, lessThan(l.sign(5).top - l.scale), reason: '$width');
+        }
+      }
+    });
+  });
+
+  group('Today sky', () {
+    test('a storm gathers only as the reels near the limit', () {
+      expect(stormFor(0, 50), 0);
+      expect(stormFor(25, 50), 0);
+      expect(stormFor(50, 50), 1);
+      expect(stormFor(400, 50), 1);
+      expect(stormFor(5, 0), 1); // no limit set to divide by: no crash
+      for (var n = 0; n < 60; n++) {
+        expect(stormFor(n + 1, 50), greaterThanOrEqualTo(stormFor(n, 50)));
+      }
+    });
+
+    test('the sun is up by day and the moon at night', () {
+      const width = 390.0;
+      const land = 330.0;
+      for (final hour in const [8.0, 12.0, 16.0]) {
+        expect(SkyLight(hour).day, greaterThan(0.9), reason: '$hour');
+        expect(SkyLight(hour).sun(width, land).dy, lessThan(land), reason: '$hour');
+      }
+      for (final hour in const [21.0, 0.0, 3.0]) {
+        expect(SkyLight(hour).day, lessThan(0.1), reason: '$hour');
+        expect(SkyLight(hour).moon(width, land).dy, lessThan(land), reason: '$hour');
+        expect(SkyLight(hour).sun(width, land).dy, greaterThan(land), reason: '$hour');
+        expect(SkyLight(hour).lamps, greaterThan(0.8), reason: '$hour');
+      }
+    });
+  });
+
+  group('Habit garden', () {
+    test('a plant grows with its streak', () {
+      expect(plantSize(0), 0);
+      for (var n = 0; n < 100; n++) {
+        expect(plantSize(n + 1), greaterThan(plantSize(n)));
+      }
+      expect(plantSize(400), lessThanOrEqualTo(1));
+    });
+
+    test('every plant has room, next to the others and above the end of the grass', () {
+      for (final width in const [320.0, 390.0, 800.0]) {
+        for (var n = 0; n <= 24; n++) {
+          final l = GardenLayout(width: width, sky: 140, count: n);
+          expect(l.count, math.max(1, n));
+          for (var i = 0; i < l.count; i++) {
+            final plot = l.plot(i);
+            expect(plot.left, greaterThanOrEqualTo(-0.01), reason: '$n on $width');
+            expect(plot.right, lessThanOrEqualTo(width + 0.01), reason: '$n on $width');
+            expect(plot.bottom, lessThan(l.height), reason: '$n on $width');
+            for (var k = 0; k < i; k++) {
+              expect(plot.deflate(0.01).overlaps(l.plot(k)), isFalse, reason: '$k and $i of $n on $width');
+            }
           }
         }
       }
+    });
+
+    test('plants settle at their size, are watered on a tick, and sleep while paused', () {
+      HabitStatus habit({required bool done, List<HabitPause> pauses = const []}) => HabitStatus(
+            habit: Habit(
+              id: 3,
+              name: 'Read',
+              icon: 'book',
+              reminderTime: null,
+              isActive: true,
+              position: 0,
+              pauses: pauses,
+            ),
+            doneToday: done,
+            streak: 12,
+            last7: const [true, true, true, true, true, true, false],
+          );
+      final stage = GardenStage()..set([habit(done: false)], '2026-12-24');
+      void settle() {
+        for (var i = 0; i < 400 && stage.step(0.05); i++) {}
+      }
+
+      settle();
+      final p = stage.plants.single;
+      expect(p.size, closeTo(plantSize(12), 0.01));
+      expect(stage.step(0.05), isFalse);
+      stage.set([habit(done: true)], '2026-12-24');
+      expect(p.watered, 0);
+      settle();
+      expect(p.open, closeTo(1, 0.01));
+      expect(p.sleep, 0);
+      stage.set([habit(done: false, pauses: const [HabitPause(id: 1, from: '2026-12-20')])], '2026-12-24');
+      settle();
+      expect(p.sleep, closeTo(1, 0.01));
+      stage.set([], '2026-12-24');
+      expect(stage.plants, isEmpty);
     });
   });
 }

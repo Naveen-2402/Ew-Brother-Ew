@@ -11,9 +11,7 @@ object OverlayStyle {
     // On the village at night (pause screen, widget); the pictures' own colours are in art/NightArt.kt.
     val TEXT = Color.parseColor("#EAF2FA")
     val NIGHT_TEXT = Color.parseColor("#C4D2E6")
-    val NIGHT_DIM = Color.parseColor("#98A6C6")
     val MOONLIGHT = Color.parseColor("#FFE2A0")
-    val WINDOW_LIGHT = Color.parseColor("#FFDF9A")
 
     // App palette (bubble, gates).
     val BRINJAL = Color.parseColor("#1C1524")

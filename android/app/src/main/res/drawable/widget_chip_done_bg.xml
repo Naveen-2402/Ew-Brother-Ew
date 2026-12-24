@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Habit cell done today (widget): light falling out of its window. -->
+<!-- Habit cell done today (widget): the light of its window in the ice. -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
         <shape android:shape="rectangle">
-            <solid android:color="@color/window_pressed" />
+            <solid android:color="#FFC86E" />
             <corners android:radius="@dimen/widget_inner_radius" />
         </shape>
     </item>
@@ -11,8 +11,11 @@
         <shape android:shape="rectangle">
             <gradient
                 android:angle="0"
-                android:endColor="#00FFAA46"
-                android:startColor="@color/window_wash" />
+                android:endColor="#80FFE8C0"
+                android:startColor="#CCFFC86E" />
+            <stroke
+                android:width="1dp"
+                android:color="@color/ice_edge" />
             <corners android:radius="@dimen/widget_inner_radius" />
         </shape>
     </item>

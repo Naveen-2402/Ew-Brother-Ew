@@ -47,6 +47,7 @@ flutter:
     - shaders/observatory.frag
     - shaders/desk.frag
     - shaders/letter.frag
+    - shaders/today_sky.frag
   fonts:
     - family: Bricolage
       fonts:

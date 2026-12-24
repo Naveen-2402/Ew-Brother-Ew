@@ -18,6 +18,16 @@
         android:scaleType="fitXY"
         android:src="@drawable/widget_scene_preview" />
 
+    <!-- The frozen lake the habits and tasks stand on, painted by TodayWidget.kt; its snow overlaps the shore. -->
+    <ImageView
+        android:id="@+id/w_ice"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginTop="64dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_ice_preview" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -25,12 +35,12 @@
         android:paddingStart="12dp"
         android:paddingTop="10dp"
         android:paddingEnd="12dp"
-        android:paddingBottom="8dp">
+        android:paddingBottom="6dp">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="8dp"
+            android:layout_marginBottom="14dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -129,7 +139,7 @@
             android:paddingStart="12dp"
             android:paddingEnd="12dp"
             android:text="No tasks today. Tap + to add one."
-            android:textColor="@color/night_text"
+            android:textColor="@color/ice_head"
             android:textSize="13sp"
             android:visibility="gone" />
 

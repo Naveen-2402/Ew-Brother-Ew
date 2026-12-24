@@ -13,6 +13,7 @@ uniform float uRow;  // height of one place's row
 uniform float uUnit; // px per unit
 uniform float uSwing; // how far the path swings from the middle, px
 uniform float uRiver; // y of the river
+uniform float uGap;   // extra land for the river after the fifth place, px
 
 out vec4 fragColor;
 
@@ -35,10 +36,19 @@ float fbm(vec2 p) {
   return 0.50 * noise(p) + 0.27 * noise(p * 2.03 + 17.0) + 0.15 * noise(p * 4.1 + 9.0) + 0.08 * noise(p * 8.3 + 3.0);
 }
 
-// The middle of the path at height y: at each doorstep it's on that place's side.
+// Which row the height y is in (2.5 = halfway down the third place), without the river's land.
+float rowAt(float y) {
+  float shore = uHead + 4.70 * uRow;
+  return ((y > shore ? max(shore, y - uGap) : y) - uHead) / uRow;
+}
+
+// The middle of the path at height y: straight down behind each place, then over to the other
+// side between one place's words and the next one's.
 float path(float y) {
-  float row = (y - uHead) / uRow - 0.80;
-  return uSize.x * 0.5 - uSwing * cos(3.14159 * row) * smoothstep(-1.1, -0.4, row);
+  float r = rowAt(y) + 0.30;
+  float over = clamp(fract(r) / 0.52, 0.0, 1.0);
+  float side = mod(floor(r), 2.0) < 0.5 ? 1.0 : -1.0;
+  return uSize.x * 0.5 + side * uSwing * cos(3.14159 * over) + 3.0 * uUnit * sin(y / (31.0 * uUnit));
 }
 
 vec3 sky(vec2 p, float u) {
@@ -137,7 +147,9 @@ void main() {
     float cx = path(p.y);
     float slope = (path(p.y + 2.0) - path(p.y - 2.0)) / 4.0;
     float across = (p.x - cx) / sqrt(1.0 + slope * slope);
-    float pd = abs(across) - (13.5 + 2.5 * noise(vec2(p.y / (15.0 * u), 2.0))) * u;
+    // Narrower where it comes over the hill.
+    float near = 0.45 + 0.55 * smoothstep(0.0, 70.0 * u, p.y - uHead);
+    float pd = abs(across) - (13.5 + 2.5 * noise(vec2(p.y / (15.0 * u), 2.0))) * u * near;
     float dry = smoothstep(-2.0 * u, 6.0 * u, rd); // no cobbles in the water
     c *= 1.0 - 0.40 * smoothstep(7.0 * u, 0.0, pd) * dry;
     c = mix(c, cobble(p, u), smoothstep(1.0, -1.0, pd) * dry);
@@ -162,11 +174,12 @@ void main() {
       for (int i = -1; i <= 1; i++) {
         vec2 id = floor(g) + vec2(float(i), float(j));
         vec2 at = (id + 0.25 + 0.5 * vec2(hash(id + 1.0), hash(id + 2.0))) * 33.0 * u;
-        float row = (at.y - uHead) / uRow;
+        float row = rowAt(at.y);
+        float mid = uHead + (floor(row) + 0.46) * uRow + (row > 4.71 ? uGap : 0.0);
         float side = mod(floor(row), 2.0) < 0.5 ? -1.0 : 1.0;
-        vec2 home = vec2(uSize.x * 0.5 + side * uSwing, uHead + (floor(row) + 0.55) * uRow);
-        vec2 words = vec2(uSize.x * 0.5 - side * uSwing, uHead + (floor(row) + 0.72) * uRow); // the game's name
-        float clear = step(35.0 * u, abs(at.x - path(at.y))) * step(1.0, length((at - home) / vec2(94.0 * u, uRow * 0.50))) * step(1.0, length((at - words) / vec2(100.0 * u, uRow * 0.40))) * step(44.0 * u, abs(at.y - uRiver)) * step(uHead + 9.0 * u, at.y);
+        vec2 home = vec2(uSize.x * 0.5 + side * uSwing, mid);
+        vec2 words = vec2(uSize.x * 0.5 - side * uSwing, mid); // the game's name
+        float clear = step(35.0 * u, abs(at.x - path(at.y))) * step(26.0 * u, abs(at.x - path(at.y + 20.0 * u))) * step(26.0 * u, abs(at.x - path(at.y - 24.0 * u))) * step(1.0, length((at - home) / vec2(94.0 * u, uRow * 0.50))) * step(1.0, length((at - words) / vec2(100.0 * u, uRow * 0.40))) * step(44.0 * u, abs(at.y - uRiver)) * step(uHead + 9.0 * u, at.y);
         if (hash(id + 3.0) < 0.62 || clear < 0.5) continue;
         float r = (8.0 + 9.0 * hash(id + 4.0)) * u;
         c *= 1.0 - 0.50 * smoothstep(1.3, 0.3, length((p - at - vec2(3.0 * u, r * 0.75)) / vec2(r * 1.15, r * 0.6)));
