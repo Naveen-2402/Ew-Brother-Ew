@@ -18,7 +18,7 @@
         android:scaleType="fitXY"
         android:src="@drawable/widget_scene_preview" />
 
-    <!-- The meadow the habits and tasks stand in, painted by TodayWidget.kt; it reaches up to the village. -->
+    <!-- The meadow (or lake) behind the habits and tasks, painted by TodayWidget.kt; it reaches up to the village. -->
     <ImageView
         android:id="@+id/w_meadow"
         android:layout_width="match_parent"

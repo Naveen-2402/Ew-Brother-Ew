@@ -170,8 +170,11 @@ object NightArt {
     private val WALLS = intArrayOf(0x6E5E78, 0x7C6468, 0x5E6488, 0x80705E)
     private val ROOFS = intArrayOf(0x4A3358, 0x5A3440, 0x32406C, 0x3C3A5C)
 
-    /** A row of houses from [x0] to [x1], standing on [y]. [lit] = share of windows with the light on. */
-    fun houses(c: Canvas, x0: Float, x1: Float, y: Float, s: Float, seed: Int, lit: Float) {
+    /**
+     * A row of houses from [x0] to [x1], standing on [y]. [lit] = share of windows with the light on.
+     * Returns the x of each lit window (for its light in the water).
+     */
+    fun houses(c: Canvas, x0: Float, x1: Float, y: Float, s: Float, seed: Int, lit: Float): FloatArray {
         val windows = ArrayList<FloatArray>()
         val roofPath = Path()
         var x = x0
@@ -223,13 +226,15 @@ object NightArt {
         val dark = fill(col(0x141A30))
         val warm = fill(col(0xFFD680))
         val hot = fill(col(0xFFF4CC))
-        windows.sortedBy { it[1] }.forEachIndexed { k, p ->
+        val rows = windows.sortedBy { it[1] }
+        rows.forEachIndexed { k, p ->
             val (wx, wy) = p
             if (k < on) glow(c, wx, wy, 8 * s, 0xFFA040, 0.42f)
             c.drawRect(wx - 1.7f * s, wy - 2.1f * s, wx + 1.7f * s, wy + 2.1f * s, if (k < on) warm else dark)
             if (k < on) c.drawRect(wx - 1.1f * s, wy - 1.4f * s, wx + 1.1f * s, wy + 0.3f * s, hot)
             c.drawRect(wx - 0.3f * s, wy - 2.1f * s, wx + 0.3f * s, wy + 2.1f * s, frame)
         }
+        return FloatArray(on) { rows[it][0] }
     }
 
     /** Grass from [hz] down. */
@@ -360,7 +365,7 @@ object NightArt {
     }
 
     /** A box with a round top. */
-    private fun arch(l: Float, t: Float, r: Float, b: Float, round: Float) = Path().apply {
+    internal fun arch(l: Float, t: Float, r: Float, b: Float, round: Float) = Path().apply {
         addRoundRect(RectF(l, t, r, b), floatArrayOf(round, round, round, round, 1f, 1f, 1f, 1f), Path.Direction.CW)
     }
 

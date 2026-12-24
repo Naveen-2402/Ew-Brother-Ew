@@ -48,6 +48,8 @@
         <item name="android:maxLines">1</item>
         <item name="android:ellipsize">end</item>
         <item name="android:textColor">@color/meadow_head</item>
+        <item name="android:shadowColor">#D9070D22</item>
+        <item name="android:shadowRadius">6</item>
         <item name="android:textSize">12sp</item>
         <item name="android:textStyle">bold</item>
     </style>

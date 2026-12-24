@@ -53,6 +53,8 @@
                 android:gravity="center"
                 android:includeFontPadding="false"
                 android:maxLines="1"
+                android:shadowColor="#D9070D22"
+                android:shadowRadius="6"
                 android:text="IG 0 · YT 0"
                 android:textColor="@color/night_text"
                 android:textSize="11sp" />
