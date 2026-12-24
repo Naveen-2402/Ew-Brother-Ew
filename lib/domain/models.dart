@@ -106,6 +106,12 @@ enum TasksLook { boats, train, washing }
 /// What the Tonight page is drawn as: the sky over the village, or an old gold star chart.
 enum TonightLook { village, chart }
 
+/// What the Last time page is drawn as.
+enum LastLook { jars, glasses }
+
+/// What the Letters page is drawn as: bottles at sea, or the village post office.
+enum LettersLook { sea, post }
+
 class Habit {
   const Habit({
     required this.id,
@@ -429,6 +435,13 @@ class AppSettings {
 
   /// What was seen in the real sky, as it is stored; see [readSeen].
   String get skySeen => _s(SettingsKeys.skySeen, '');
+
+  LastLook get lastLook => LastLook.values.asNameMap()[_s(SettingsKeys.lastLook, '')] ?? LastLook.jars;
+
+  LettersLook get lettersLook => LettersLook.values.asNameMap()[_s(SettingsKeys.lettersLook, '')] ?? LettersLook.sea;
+
+  /// A letter begun but not sealed yet.
+  String get letterDraft => _s(SettingsKeys.letterDraft, '');
 
   bool get tipWhySeen => _b(SettingsKeys.tipWhySeen, false);
 

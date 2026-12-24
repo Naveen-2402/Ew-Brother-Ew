@@ -45,7 +45,7 @@ class SettingsRepository {
 }
 
 /// Typed text, trimmed; empty is stored as none.
-String? _orNull(String? v) {
+String? orNull(String? v) {
   final t = v?.trim() ?? '';
   return t.isEmpty ? null : t;
 }
@@ -219,8 +219,8 @@ class TasksRepository {
       'remind_at': remindAt?.millisecondsSinceEpoch,
       ...TaskRepeat.row(remindAt != null ? repeat : null),
       'start_day': startDay,
-      'description': _orNull(description),
-      'link': _orNull(link),
+      'description': orNull(description),
+      'link': orNull(link),
     });
     await _changed();
     return makeTop == top;
@@ -289,8 +289,8 @@ class TasksRepository {
         'remind_at': remindAt?.millisecondsSinceEpoch,
         ...TaskRepeat.row(remindAt != null ? repeat : null),
         'start_day': startDay,
-        'description': _orNull(description),
-        'link': _orNull(link),
+        'description': orNull(description),
+        'link': orNull(link),
       },
       where: 'id = ?',
       whereArgs: [id],
@@ -373,7 +373,7 @@ class HabitPlan {
         'reminder_time': reminder,
         'remind_every': interval ? every : 0,
         'remind_until': interval ? until : null,
-        'why': _orNull(why),
+        'why': orNull(why),
         'plant': (plant ?? PlantForm.values[Random().nextInt(PlantForm.values.length)]).index,
       };
 }

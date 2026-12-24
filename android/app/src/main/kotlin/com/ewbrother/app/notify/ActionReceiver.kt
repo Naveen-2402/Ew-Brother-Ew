@@ -95,6 +95,7 @@ class ActionReceiver : BroadcastReceiver() {
                     AlarmScheduler.KIND_ALERT -> Notifier.postAlert(ctx, id)
                     AlarmScheduler.KIND_TIMER -> FocusTimer.check(ctx)
                     AlarmScheduler.KIND_SKY -> Notifier.postSky(ctx)
+                    AlarmScheduler.KIND_PAGES -> Notifier.postPages(ctx)
                 }
                 AlarmScheduler.scheduleAll(ctx)
             }

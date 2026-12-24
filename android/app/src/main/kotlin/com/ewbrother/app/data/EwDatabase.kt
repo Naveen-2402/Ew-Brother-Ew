@@ -53,6 +53,7 @@ class EwDatabase private constructor(context: Context) :
                 11 -> createV11FocusLog(db)
                 12 -> createV12Treats(db)
                 13 -> createV13HabitPlant(db)
+                14 -> createV14Pages(db)
             }
         }
     }
@@ -308,6 +309,47 @@ class EwDatabase private constructor(context: Context) :
         addColumn(db, "habits", "plant", "INTEGER NOT NULL DEFAULT 0")
     }
 
+    /**
+     * v14: the pages "Last time" and "Letters". Every day is a day key ("yyyy-MM-dd").
+     * last_things.every = "3 months" (NULL = learned from last_times), expires = the day it runs
+     * out (NULL = done now and then), remind_on = the days to remind on, comma separated, worked
+     * out by Flutter after every change. letters: opened_day NULL = still closed, was_right NULL =
+     * not answered. Not in REQUIRED_TABLES, so older backups still restore.
+     */
+    private fun createV14Pages(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS last_things (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                since TEXT NOT NULL,
+                every TEXT,
+                expires TEXT,
+                note TEXT,
+                place TEXT,
+                remind INTEGER NOT NULL DEFAULT 0,
+                remind_on TEXT)"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS last_times (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                thing_id INTEGER NOT NULL,
+                day TEXT NOT NULL,
+                UNIQUE (thing_id, day))"""
+        )
+        db.execSQL(
+            """CREATE TABLE IF NOT EXISTS letters (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                text TEXT NOT NULL,
+                written_day TEXT NOT NULL,
+                opens_day TEXT NOT NULL,
+                surprise INTEGER NOT NULL DEFAULT 0,
+                guess TEXT,
+                sure INTEGER NOT NULL DEFAULT 70,
+                opened_day TEXT,
+                was_right INTEGER)"""
+        )
+    }
+
     private fun addColumn(db: SQLiteDatabase, table: String, column: String, type: String) {
         val exists = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
             var found = false
@@ -325,7 +367,7 @@ class EwDatabase private constructor(context: Context) :
 
     companion object {
         const val NAME = "focuspal.db"
-        const val VERSION = 13
+        const val VERSION = 14
 
         @Volatile
         private var instance: EwDatabase? = null

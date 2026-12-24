@@ -462,6 +462,49 @@ class Store(context: Context) {
         db.execSQL("UPDATE alerts SET fired = 0 WHERE fired = 1$except")
     }
 
+    // ---------- the pages Last time and Letters ----------
+
+    /** [last]: the day it was last done, [expires]: the day it runs out. */
+    data class DueThing(val name: String, val last: String?, val expires: String?)
+
+    /** The next day after [told] on which a letter comes back or a thing wants to be reminded of. */
+    fun nextPageDay(told: String): String? {
+        val days = ArrayList<String>()
+        db.rawQuery("SELECT MIN(opens_day) FROM letters WHERE opened_day IS NULL AND opens_day > ?", arrayOf(told)).use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) days.add(c.getString(0))
+        }
+        db.rawQuery("SELECT remind_on FROM last_things WHERE remind = 1 AND remind_on IS NOT NULL", null).use { c ->
+            while (c.moveToNext()) days.addAll(c.getString(0).split(",").filter { it > told })
+        }
+        return days.minOrNull()
+    }
+
+    /** Things to remind of on a day after [told], up to [today]. */
+    fun dueThings(told: String, today: String): List<DueThing> {
+        val out = ArrayList<DueThing>()
+        db.rawQuery(
+            "SELECT t.name, (SELECT MAX(day) FROM last_times WHERE thing_id = t.id), t.expires, t.remind_on " +
+                "FROM last_things t WHERE t.remind = 1 AND t.remind_on IS NOT NULL ORDER BY t.id",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                if (c.getString(3).split(",").none { it > told && it <= today }) continue
+                out.add(DueThing(c.getString(0), if (c.isNull(1)) null else c.getString(1), if (c.isNull(2)) null else c.getString(2)))
+            }
+        }
+        return out
+    }
+
+    /** The days on which the letters were written that came back after [told], up to [today]. */
+    fun lettersBack(told: String, today: String): List<String> {
+        val out = ArrayList<String>()
+        db.rawQuery(
+            "SELECT written_day FROM letters WHERE opened_day IS NULL AND opens_day > ? AND opens_day <= ? ORDER BY opens_day",
+            arrayOf(told, today),
+        ).use { c -> while (c.moveToNext()) out.add(c.getString(0)) }
+        return out
+    }
+
     // ---------- focus ----------
 
     fun logFocusSession(start: Long, end: Long, apps: String) {

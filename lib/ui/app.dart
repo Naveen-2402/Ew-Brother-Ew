@@ -11,6 +11,8 @@ import 'core/theme.dart';
 import 'features/focus/focus_screen.dart';
 import 'features/habits/habits_screen.dart';
 import 'features/habits/habits_view_model.dart';
+import 'features/last/last_screen.dart';
+import 'features/letters/letters_screen.dart';
 import 'features/play/play_screen.dart';
 import 'features/review/review_screen.dart';
 import 'features/stats/stats_screen.dart';
@@ -108,7 +110,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
       'addTask' || 'openTasks' => 1,
       'openHabits' => 2,
       'openReview' => 0, // the Sunday summary: Today, with the week's review on top
-      'openTonight' => 0, // the reminder of the Tonight page
+      'openTonight' || 'openLast' || 'openLetters' => 0, // reminders of the pages behind Today's doors
       'openFocus' => 0, // focus timer notifications, tile and app shortcut
       _ => null,
     };
@@ -119,6 +121,8 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
     if (action == 'addTask') showQuickAddTask(context); // the same form as Tasks "+ New"
     if (action == 'openFocus') openFocus(context);
     if (action == 'openTonight') openTonight(context);
+    if (action == 'openLast') openLast(context);
+    if (action == 'openLetters') openLetters(context);
     if (action == 'openReview') {
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const ReviewScreen()));
     }

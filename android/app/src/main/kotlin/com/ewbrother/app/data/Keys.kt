@@ -45,6 +45,7 @@ object Keys {
     const val EXTRA_REEL_IDS = "extra_reel_ids" // JSON array of view ids added by the user
     const val SKY_REMIND_AT = "sky_remind_at" // epoch millis of the one reminder of the Tonight page, "0" = none
     const val SKY_REMIND_TEXT = "sky_remind_text" // its title, a line break, where to look
+    const val PAGES_TOLD = "pages_told" // last day the Last time and Letters pages were looked through for news, internal
     const val ALARM_HABIT_IDS = "alarm_habit_ids" // JSON array, internal
     const val ALARM_TASK_IDS = "alarm_task_ids" // JSON array, internal
     const val ALARM_ALERT_IDS = "alarm_alert_ids" // JSON array, internal
@@ -98,6 +99,7 @@ object Keys {
         EXTRA_REEL_IDS to "[]",
         SKY_REMIND_AT to "0",
         SKY_REMIND_TEXT to "",
+        PAGES_TOLD to "",
         ALARM_HABIT_IDS to "[]",
         ALARM_TASK_IDS to "[]",
         ALARM_ALERT_IDS to "[]",

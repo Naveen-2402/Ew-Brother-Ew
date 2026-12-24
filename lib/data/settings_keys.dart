@@ -65,6 +65,11 @@ class SettingsKeys {
   /// What was seen for real and when ("jupiter=2026-12-25;Ori=2026-12-26").
   static const skySeen = 'sky_seen';
 
+  /// What the pages Last time and Letters are drawn as, and a letter begun but not sealed yet.
+  static const lastLook = 'last_look';
+  static const lettersLook = 'letters_look';
+  static const letterDraft = 'letter_draft';
+
   /// The habit picked on the Sunday review to focus on (its id), pinned on Today.
   static const focusHabit = 'focus_habit';
 

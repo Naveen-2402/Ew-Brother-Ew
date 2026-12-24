@@ -284,6 +284,18 @@ class SettingsScreen extends StatelessWidget {
                 options: const {TonightLook.village: 'Village', TonightLook.chart: 'Star map'},
                 onChanged: (v) => app.remember({SettingsKeys.tonightLook: v.name}), // Flutter only
               ),
+              ChoiceTile<LastLook>(
+                title: 'Last time page',
+                value: s.lastLook,
+                options: const {LastLook.jars: 'Firefly jars', LastLook.glasses: 'Hourglasses'},
+                onChanged: (v) => app.remember({SettingsKeys.lastLook: v.name}), // Flutter only
+              ),
+              ChoiceTile<LettersLook>(
+                title: 'Letters page',
+                value: s.lettersLook,
+                options: const {LettersLook.sea: 'Sea', LettersLook.post: 'Post office'},
+                onChanged: (v) => app.remember({SettingsKeys.lettersLook: v.name}), // Flutter only
+              ),
               SwitchListTile(
                 value: s.celebrations,
                 onChanged: (v) => app.remember({SettingsKeys.celebrationsOn: v ? '1' : '0'}), // Flutter only

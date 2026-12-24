@@ -55,6 +55,8 @@ object Notifier {
     private const val ID_FOCUS = 5
     const val ID_FOCUS_DONE = 6
     private const val ID_SKY = 7
+    private const val ID_LAST = 8
+    private const val ID_LETTERS = 9
     const val ID_HABIT_BASE = 1000
     const val ID_TASK_BASE = 2_000_000
     const val ID_ALERT_BASE = 4_000_000
@@ -68,6 +70,8 @@ object Notifier {
     private const val REQ_OPEN_REVIEW = 5
     private const val REQ_OPEN_FOCUS = 6
     private const val REQ_OPEN_TONIGHT = 7
+    private const val REQ_OPEN_LAST = 8
+    private const val REQ_OPEN_LETTERS = 9
 
     /** Focus timer: the silent countdown, and the end of a session or break with the bell. */
     private const val CH_FOCUS = "focus_timer"
@@ -378,20 +382,56 @@ object Notifier {
         return h.count >= expected
     }
 
-    // ---------- the Tonight page's reminder ----------
+    // ---------- the pages Tonight, Last time and Letters ----------
 
-    /** "The Moon beside Jupiter" at the time picked on the Tonight page; a tap opens the page. */
+    /** "The Moon beside Jupiter" at the time picked on the Tonight page. */
     fun postSky(ctx: Context) {
         if (!canPost(ctx)) return
-        val store = Store(ctx)
-        val text = store.get(Keys.SKY_REMIND_TEXT).split("\n")
+        val text = Store(ctx).get(Keys.SKY_REMIND_TEXT).split("\n")
         val title = text[0].ifEmpty { return }
-        val where = text.getOrElse(1) { "Look up" }
+        postPage(ctx, ID_SKY, REQ_OPEN_TONIGHT, MainActivity.ACTION_OPEN_TONIGHT, title, text.getOrElse(1) { "Look up" }, "Go out and look up")
+    }
+
+    /** The morning's news from Last time and Letters: everything since the last time it was asked. */
+    fun postPages(ctx: Context) {
+        val store = Store(ctx)
+        val today = store.today()
+        val told = store.get(Keys.PAGES_TOLD)
+        store.set(Keys.PAGES_TOLD, today) // also when nothing may be shown, or the alarm would come back at once
+        if (!canPost(ctx)) return
+        val things = store.dueThings(told, today)
+        if (things.isNotEmpty()) {
+            val t = things[0]
+            val line = when {
+                things.size > 1 -> things.joinToString(", ") { it.name }
+                t.expires != null && t.expires < today -> "Ran out on ${dayText(t.expires)}"
+                t.expires == today -> "Runs out today"
+                t.expires != null -> "Runs out on ${dayText(t.expires)}"
+                t.last != null -> "About time again. Last time: ${dayText(t.last)}"
+                else -> "About time again"
+            }
+            val title = if (things.size > 1) "${things.size} things are waiting" else t.name
+            postPage(ctx, ID_LAST, REQ_OPEN_LAST, MainActivity.ACTION_OPEN_LAST, title, line, "Last time")
+        }
+        val letters = store.lettersBack(told, today)
+        if (letters.isNotEmpty()) {
+            val title = if (letters.size > 1) "${letters.size} letters came back" else "A letter came back"
+            val line = if (letters.size > 1) "From an earlier you" else "You wrote it on ${dayText(letters[0])}"
+            postPage(ctx, ID_LETTERS, REQ_OPEN_LETTERS, MainActivity.ACTION_OPEN_LETTERS, title, line, "Tap to open it")
+        }
+    }
+
+    /** "3 Mar 2027" for a day key. */
+    private fun dayText(day: String): String =
+        java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.US).format(java.util.Date(LogicalDay.startOf(day, 12)))
+
+    /** One of the pages has something to say; a tap opens it ([action], see MainActivity). */
+    private fun postPage(ctx: Context, id: Int, request: Int, action: String, title: String, line: String, facts: String) {
         ensureChannels(ctx)
         val open = PendingIntent.getActivity(
-            ctx, REQ_OPEN_TONIGHT,
+            ctx, request,
             Intent(ctx, MainActivity::class.java)
-                .setAction(MainActivity.ACTION_OPEN_TONIGHT)
+                .setAction(action)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -399,13 +439,13 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_notif)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentTitle(title)
-            .setContentText(where)
+            .setContentText(line)
             .setContentIntent(open)
             .setAutoCancel(true)
-        if (NotifCards.on(store)) {
-            NotifCards.apply(ctx, b, NotifCards.Card(bg = R.drawable.notif_bg_night, title = title, sub = where, facts = "Go out and look up"))
+        if (NotifCards.on(Store(ctx))) {
+            NotifCards.apply(ctx, b, NotifCards.Card(bg = R.drawable.notif_bg_night, title = title, sub = line, facts = facts))
         }
-        nm(ctx).notify(ID_SKY, b.build())
+        nm(ctx).notify(id, b.build())
     }
 
     // ---------- task reminder ----------

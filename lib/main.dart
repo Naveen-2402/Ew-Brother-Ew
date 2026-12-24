@@ -7,6 +7,8 @@ import 'core/native_bridge.dart';
 import 'data/app_database.dart';
 import 'data/focus_repository.dart';
 import 'data/games_repository.dart';
+import 'data/last_repository.dart';
+import 'data/letters_repository.dart';
 import 'data/repositories.dart';
 import 'data/treats_repository.dart';
 import 'ui/app.dart';
@@ -53,6 +55,8 @@ Future<void> main() async {
         Provider<UsageRepository>(create: (_) => UsageRepository(database, bridge)),
         Provider<FocusRepository>(create: (_) => FocusRepository(database)),
         Provider<TreatsRepository>(create: (_) => TreatsRepository(database, signal)),
+        Provider<LastRepository>(create: (_) => LastRepository(database, bridge, signal)),
+        Provider<LettersRepository>(create: (_) => LettersRepository(database, bridge, signal)),
         Provider<GamesRepository>(create: (_) => GamesRepository(database)),
         Provider<HistoryRepository>(
           create: (c) => HistoryRepository(

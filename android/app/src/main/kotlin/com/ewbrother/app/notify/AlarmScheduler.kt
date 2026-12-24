@@ -28,6 +28,7 @@ object AlarmScheduler {
     const val KIND_ALERT = "alert"
     const val KIND_TIMER = "timer"
     const val KIND_SKY = "sky"
+    const val KIND_PAGES = "pages"
 
     private const val REQ_MORNING = 10
     private const val REQ_EVENING = 11
@@ -35,6 +36,7 @@ object AlarmScheduler {
     private const val REQ_DAY = 13
     private const val REQ_TIMER = 14
     private const val REQ_SKY = 15
+    private const val REQ_PAGES = 16
     private const val REQ_HABIT_BASE = 2000
     private const val REQ_ALERT_BASE = 600_000
     private const val REQ_TASK_BASE = 1_000_000
@@ -54,6 +56,11 @@ object AlarmScheduler {
 
         // The Tonight page: once.
         set(ctx, REQ_SKY, KIND_SKY, 0, s[Keys.SKY_REMIND_AT]?.toLongOrNull()?.takeIf { it > now })
+
+        // The Last time and Letters pages: the next morning with news. One missed while the phone
+        // was off has passed, so it goes off at once.
+        val news = store.nextPageDay(s[Keys.PAGES_TOLD] ?: "")
+        set(ctx, REQ_PAGES, KIND_PAGES, 0, news?.let { morningOf(it, s[Keys.MORNING_TIME], store.resetHour()) })
 
         // Habits: cancel what we scheduled last time, then schedule the current ones.
         Store.jsonList(s[Keys.ALARM_HABIT_IDS]).mapNotNull { it.toLongOrNull() }.forEach { id ->
@@ -145,6 +152,12 @@ object AlarmScheduler {
         } else {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         }
+    }
+
+    /** The morning summary's time on [day], but not before that day has started. */
+    private fun morningOf(day: String, hhmm: String?, resetHour: Int): Long {
+        val (h, m) = parse(hhmm)
+        return maxOf(LogicalDay.startOf(day, resetHour), LogicalDay.startOf(day, h) + m * 60_000L)
     }
 
     /** Next time today/tomorrow at "HH:mm". */
