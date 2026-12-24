@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:ew_brother_ew/domain/cities.dart';
@@ -121,6 +122,18 @@ void main() {
       expect(cities.map((c) => c.name).toSet().length, cities.length);
       expect(guessCity(const Duration(hours: 5, minutes: 30)).country, 'India');
     });
+
+    test("the phone's own place comes before the picked city", () {
+      expect(skyPlace('', ''), isNull);
+      expect(skyPlace('', 'Tokyo')!.name, 'Tokyo');
+      final here = skyPlace(placeText(13.0621, 80.2312), 'Tokyo')!;
+      expect(here.name, 'Chennai');
+      expect(here.lat, 13.1);
+      expect(skyPlace('12.0,79.0', '')!.name, startsWith('Near '));
+      expect(skyPlace('-30.0,-20.0', '')!.name, 'Your place');
+      expect(skyPlace('rubbish', 'Tokyo')!.name, 'Tokyo');
+      expect(skyPlace('99.0,10.0', ''), isNull);
+    });
   });
 
   group('Pictures', () {
@@ -143,6 +156,43 @@ void main() {
       expect(place(const Vec(0.5, 0, 0.9).unit)!.dy, lessThan(SkyCamera.middle(size).dy));
     });
 
+    test('pointing the phone: what it looks at is in the ring, the top of the screen is up', () {
+      Vec at(double compass, double height) {
+        final flat = Offset.fromDirection((90 - compass) * math.pi / 180, math.cos(height * math.pi / 180));
+        return Vec(flat.dx, flat.dy, math.sin(height * math.pi / 180));
+      }
+
+      for (final (compass, height, lean) in const [(100.0, 45.0, 0.3), (250.0, 30.0, -0.8), (10.0, 89.9, 1.2), (359.0, 60.0, 0.0)]) {
+        final ahead = at(compass, height);
+        final right = at(compass + 90, 0);
+        final up = at(compass, height + 90);
+        final c = math.cos(lean);
+        final s = math.sin(lean);
+        final over = Vec(up.x * c + right.x * s, up.y * c + right.y * s, up.z * c + right.z * s);
+        final camera = SkyCamera()..hold(ahead, over, 0);
+        final place = camera.lens(size);
+        final mid = SkyCamera.middle(size);
+        expect((place(ahead)! - mid).distance, lessThan(0.5), reason: '$compass $height');
+        final above = place(Vec(ahead.x + over.x * 0.1, ahead.y + over.y * 0.1, ahead.z + over.z * 0.1).unit)!;
+        expect(above.dx, closeTo(mid.dx, 0.5), reason: '$compass $height');
+        expect(above.dy, lessThan(mid.dy - 20), reason: '$compass $height');
+        final (ahead2, over2) = camera.stance;
+        expect(ahead2.awayFrom(ahead), lessThan(0.01));
+        expect(over2.awayFrom(over), lessThan(0.01));
+        expect(camera.wayTo(right), closeTo(-lean, 0.01));
+      }
+    });
+
+    test('in the lap or on a table the picture stays level and shows the way ahead', () {
+      final lap = SkyCamera()..hold(const Vec(0.707, 0, -0.707), const Vec(0.707, 0, 0.707), 2);
+      expect(lap.compass, closeTo(92, 0.1));
+      expect(lap.height, SkyCamera.lowest);
+      expect(lap.roll, closeTo(0, 0.001));
+      final table = SkyCamera()..hold(const Vec(0, 0, -1), const Vec(1, 0, 0), 0);
+      expect(table.compass, closeTo(90, 0.1));
+      expect(table.roll, 0);
+    });
+
     test('the chart has north on top and east on the left', () {
       const chart = ChartFrame(Offset(200, 200), 100);
       expect(chart.place(const Vec(0, 1, 0))!.dy, closeTo(100, 0.01));
@@ -155,12 +205,14 @@ void main() {
       final words = SkyWords();
       final around = Surroundings.paint();
       final repaint = ValueNotifier<int>(0);
-      for (final chosen in [null, Wanderer.moon, map.stars.first, map.house('Ori')]) {
+      for (final (chosen, roll) in [(null, 0.0), (Wanderer.moon, 0.7), (map.stars.first, -2.0), (map.house('Ori'), 0.0)]) {
         for (final (compass, height, zoom) in const [(0.0, 24.0, 0.75), (90.0, 40.0, 1.0), (200.0, 88.0, 2.4)]) {
           final camera = SkyCamera()
             ..compass = compass
             ..height = height
-            ..zoom = zoom;
+            ..zoom = zoom
+            ..roll = roll
+            ..held = roll != 0;
           for (final CustomPainter p in [
             VillageSkyPainter(now: now, camera: camera, around: around, words: words, chosen: chosen, time: () => 1, top: 92, repaint: repaint),
             StarChartPainter(now: now, frame: ChartFrame.fit(size, 120, 640), words: words, chosen: chosen),

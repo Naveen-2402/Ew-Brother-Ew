@@ -8,22 +8,59 @@ import '../../../domain/sky.dart';
 import '../play/game_scene.dart';
 import 'sky_now.dart';
 
-/// Where the user looks: [compass] and [height] in degrees.
+/// Where the user looks: [compass] and [height] in degrees, turned by a finger or by pointing the
+/// phone ([hold]).
 class SkyCamera {
   double compass = 90;
   double height = 40;
   double zoom = 1;
 
+  /// How far the phone leans to the right, radians.
+  double roll = 0;
+
+  /// The phone is pointed at the sky.
+  bool held = false;
+
   static const _rad = math.pi / 180;
 
   /// Lower, and the ground fills the screen.
-  static const lowest = 30.0;
+  static const lowest = 22.0;
   static const highest = 88.0;
 
   void clamp() {
     compass = (compass + 360) % 360;
     height = height.clamp(lowest, highest);
-    zoom = zoom.clamp(0.75, 2.4);
+    clampZoom();
+  }
+
+  void clampZoom() => zoom = zoom.clamp(0.75, 2.4);
+
+  /// The back of the phone looks [ahead] and the top of the screen points [over]; [turn]: degrees
+  /// from what the phone calls north to true north.
+  void hold(Vec ahead, Vec over, double turn) {
+    // Lying flat, its top says where the user looks.
+    final from = (ahead.z < -0.7 ? over : ahead).compass;
+    final (_, right, up) = _axes(from, ahead.height);
+    final lean = math.atan2(over.dot(right), over.dot(up));
+    compass = (from + turn + 360) % 360;
+    height = math.max(lowest, ahead.height);
+    // In the lap it always leans a little: the picture stays level until the phone goes up.
+    roll = lean * ((ahead.height + 10) / (lowest + 10)).clamp(0.0, 1.0);
+  }
+
+  /// Forward, right and up of someone who looks that way.
+  static (Vec, Vec, Vec) _axes(double compass, double height) {
+    final a = compass * _rad;
+    final h = height * _rad;
+    final (ca, sa, ch, sh) = (math.cos(a), math.sin(a), math.cos(h), math.sin(h));
+    return (Vec(sa * ch, ca * ch, sh), Vec(ca, -sa, 0), Vec(-sa * sh, -ca * sh, ch));
+  }
+
+  /// The way it looks, and the way the top of the screen points.
+  (Vec, Vec) get stance {
+    final (ahead, right, up) = _axes(compass, height);
+    final (c, s) = (math.cos(roll), math.sin(roll));
+    return (ahead, Vec(right.x * s + up.x * c, right.y * s + up.y * c, right.z * s + up.z * c));
   }
 
   /// px for one degree in the middle of a screen [width] wide.
@@ -31,20 +68,37 @@ class SkyCamera {
 
   /// Where a direction is on a screen of [size]; null behind the user.
   Offset? Function(Vec v) lens(Size size) {
-    final a = compass * _rad;
-    final h = height * _rad;
-    final (ca, sa, ch, sh) = (math.cos(a), math.sin(a), math.cos(h), math.sin(h));
-    final ahead = Vec(sa * ch, ca * ch, sh);
-    final right = Vec(ca, -sa, 0);
-    final over = Vec(-sa * sh, -ca * sh, ch);
+    final flat = level(size);
+    if (roll == 0) return flat;
+    final mid = middle(size);
+    return (v) {
+      final p = flat(v);
+      return p == null ? null : mid + _lean(p - mid);
+    };
+  }
+
+  /// [lens] as if the phone didn't lean.
+  Offset? Function(Vec v) level(Size size) {
+    final (ahead, right, up) = _axes(compass, height);
     final far = size.width * 0.96 * zoom;
     final mid = middle(size);
     return (v) {
       final z = v.dot(ahead);
       if (z < -0.2) return null;
       final k = 2 / (1 + z) * far;
-      return Offset(mid.dx + k * v.dot(right), mid.dy - k * v.dot(over));
+      return Offset(mid.dx + k * v.dot(right), mid.dy - k * v.dot(up));
     };
+  }
+
+  /// The way on the screen to a direction, also one that is behind the user.
+  double wayTo(Vec v) {
+    final (_, right, up) = _axes(compass, height);
+    return _lean(Offset(v.dot(right), -v.dot(up))).direction;
+  }
+
+  Offset _lean(Offset o) {
+    final (c, s) = (math.cos(roll), math.sin(roll));
+    return Offset(o.dx * c + o.dy * s, o.dy * c - o.dx * s);
   }
 
   static Offset middle(Size size) => Offset(size.width / 2, size.height * 0.42);
@@ -81,15 +135,15 @@ class Surroundings {
   }
 
   /// Along the horizon, piece by piece, bent as the horizon is.
-  void draw(Canvas canvas, Size size, Offset? Function(Vec v) place) {
+  void draw(Canvas canvas, Rect view, Offset? Function(Vec v) place) {
     const step = 5;
     final brush = Paint()..filterQuality = FilterQuality.medium;
     for (var a = 0; a < 360; a += step) {
       final from = place(_horizon(a.toDouble()));
       final to = place(_horizon(a + step.toDouble()));
       if (from == null || to == null) continue;
-      if (math.max(from.dx, to.dx) < -20 || math.min(from.dx, to.dx) > size.width + 20) continue;
-      if (math.min(from.dy, to.dy) > size.height + 80) continue;
+      if (math.max(from.dx, to.dx) < view.left - 20 || math.min(from.dx, to.dx) > view.right + 20) continue;
+      if (math.min(from.dy, to.dy) > view.bottom + 80) continue;
       final way = to - from;
       canvas.save();
       canvas.translate(from.dx, from.dy);
@@ -168,10 +222,20 @@ class VillageSkyPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.clipRect(Offset.zero & size);
-    final place = camera.lens(size);
+    final screen = Offset.zero & size;
+    canvas.clipRect(screen);
+    // A leaning phone: everything but the words is painted level and turned as a whole.
+    final place = camera.level(size);
+    final mid = SkyCamera.middle(size);
+    final view = camera.roll == 0
+        ? screen
+        : Rect.fromCircle(center: mid, radius: Offset(size.width / 2, size.height - mid.dy).distance);
+    canvas.save();
+    canvas.translate(mid.dx, mid.dy);
+    canvas.rotate(-camera.roll);
+    canvas.translate(-mid.dx, -mid.dy);
     final t = time() % 1000;
-    final edge = (Offset.zero & size).inflate(30);
+    final edge = view.inflate(30);
     Offset? on(Vec v, [double low = -0.03]) {
       if (v.z < low) return null;
       final p = place(v);
@@ -180,10 +244,10 @@ class VillageSkyPainter extends CustomPainter {
 
     final ground = place(_horizon(camera.compass))?.dy ?? size.height * 2;
     canvas.drawRect(
-      Offset.zero & size,
+      view,
       Paint()
         ..shader = ui.Gradient.linear(
-          Offset(0, math.min(0.0, ground - size.height)),
+          Offset(0, math.min(view.top, ground - size.height)),
           Offset(0, ground),
           const [Color(0xFF060A20), Color(0xFF141C48), Color(0xFF3A3A72), Color(0xFF6A4E80)],
           const [0, 0.55, 0.85, 1],
@@ -218,7 +282,7 @@ class VillageSkyPainter extends CustomPainter {
     }
 
     // The stars: the faint ones in one go, the bright ones with a shine.
-    var (faint, small, mid) = (0, 0, 0);
+    var (faint, small, middling) = (0, 0, 0);
     final dot = Paint();
     for (var i = now.stars.length - 1; i >= 0; i--) {
       final p = on(now.stars[i]);
@@ -235,9 +299,9 @@ class VillageSkyPainter extends CustomPainter {
           _small[small++] = p.dy;
         }
       } else if (s.mag > 2.9) {
-        if (mid + 1 < _middle.length) {
-          _middle[mid++] = p.dx;
-          _middle[mid++] = p.dy;
+        if (middling + 1 < _middle.length) {
+          _middle[middling++] = p.dx;
+          _middle[middling++] = p.dy;
         }
       } else {
         final r = math.max(1.1, 2.9 - 0.62 * s.mag);
@@ -258,7 +322,7 @@ class VillageSkyPainter extends CustomPainter {
         );
     points(_faint, faint, 1.1, 0.42);
     points(_small, small, 1.6, 0.70);
-    points(_middle, mid, 2.4, 0.92);
+    points(_middle, middling, 2.4, 0.92);
 
     for (final w in now.up.reversed) {
       final v = now.wanderers[w]!;
@@ -274,13 +338,24 @@ class VillageSkyPainter extends CustomPainter {
       canvas.drawCircle(p, r, dot..color = tone);
     }
 
-    around.draw(canvas, size, place);
-    _ground(canvas, size, place);
-    _names(canvas, size, on);
+    around.draw(canvas, view, place);
+    _ground(canvas, view, place);
+    canvas.restore();
+
+    final lens = camera.lens(size);
+    Offset? seen(Vec v, [double low = -0.03]) {
+      if (v.z < low) return null;
+      final p = lens(v);
+      return p != null && screen.inflate(30).contains(p) ? p : null;
+    }
+
+    _compass(canvas, size, lens);
+    _names(canvas, size, seen);
+    if (camera.held) _aim(canvas, size, lens);
 
     final it = chosen;
     if (it != null && it is! Constellation) {
-      final p = on(now.whereabouts(it), 0);
+      final p = seen(now.whereabouts(it), 0);
       if (p != null) {
         canvas.drawCircle(
           p,
@@ -294,34 +369,66 @@ class VillageSkyPainter extends CustomPainter {
     }
   }
 
-  /// Dark land from the foot of the village down, with the compass on it.
-  void _ground(Canvas canvas, Size size, Offset? Function(Vec v) place) {
+  /// Dark land from the foot of the village down.
+  void _ground(Canvas canvas, Rect view, Offset? Function(Vec v) place) {
     final edge = <Offset>[];
-    for (var a = -70; a <= 70; a += 5) {
+    for (var a = -95; a <= 95; a += 5) {
       final p = place(_horizon(camera.compass + a));
       if (p != null) edge.add(p + const Offset(0, 8));
     }
-    if (edge.length > 1 && edge.any((p) => p.dy < size.height)) {
-      final foot = size.height + 200;
-      canvas.drawPath(
-        Path()..addPolygon([Offset(edge.first.dx, foot), ...edge, Offset(edge.last.dx, foot)], true),
-        Paint()..color = groundTone,
-      );
-    }
+    if (edge.length < 2 || edge.every((p) => p.dy > view.bottom)) return;
+    final foot = view.bottom + 200;
+    canvas.drawPath(
+      Path()..addPolygon([Offset(edge.first.dx, foot), ...edge, Offset(edge.last.dx, foot)], true),
+      Paint()..color = groundTone,
+    );
+  }
+
+  /// North, east and so on under the houses.
+  void _compass(Canvas canvas, Size size, Offset? Function(Vec v) lens) {
+    // Down, on a leaning phone.
+    final down = Offset(28 * math.sin(camera.roll), 28 * math.cos(camera.roll));
     for (var i = 0; i < 8; i++) {
-      final p = place(_horizon(i * 45.0));
+      final p = lens(_horizon(i * 45.0));
       if (p == null || p.dx < -40 || p.dx > size.width + 40) continue;
       final name = compassName(i * 45.0);
       words.paint(
         canvas,
         '${name[0].toUpperCase()}${name.substring(1)}',
-        p + const Offset(0, 28),
+        p + down,
         size: i.isEven ? 13 : 11,
         weight: i.isEven ? 680 : 520,
         color: i.isEven ? const Color(0xFFD8D0E8) : const Color(0xFF9A94B8),
         centred: true,
       );
     }
+  }
+
+  /// Where the phone points, and the way to what was picked.
+  void _aim(Canvas canvas, Size size, Offset? Function(Vec v) lens) {
+    final mid = SkyCamera.middle(size);
+    final ring = Paint()
+      ..color = const Color(0x8CF2ECE3)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.4;
+    canvas.drawCircle(mid, 30, ring);
+    for (var i = 0; i < 4; i++) {
+      final way = Offset.fromDirection(i * math.pi / 2);
+      canvas.drawLine(mid + way * 26, mid + way * 34, ring);
+    }
+    final it = chosen;
+    if (it == null) return;
+    final v = now.whereabouts(it);
+    final p = lens(v);
+    if (p != null && (p - mid).distance < size.width * 0.42) return;
+    canvas.save();
+    canvas.translate(mid.dx, mid.dy);
+    canvas.rotate(camera.wayTo(v));
+    canvas.drawPath(
+      Path()..addPolygon(const [Offset(76, 0), Offset(54, -13), Offset(60, 0), Offset(54, 13)], true),
+      Paint()..color = const Color(0xFFA6E38E),
+    );
+    canvas.restore();
   }
 
   /// The brightest things first; what finds no room stays without a name.

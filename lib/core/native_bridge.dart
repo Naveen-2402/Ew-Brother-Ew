@@ -59,6 +59,7 @@ class NativeBridge {
   }
 
   static const _channel = MethodChannel('ew/native');
+  static const _sky = EventChannel('ew/sky');
   final _events = StreamController<String>.broadcast();
 
   /// "reelCounted", "dataChanged", "settingsChanged", "serviceChanged", "launchAction".
@@ -218,6 +219,27 @@ class NativeBridge {
 
   /// A short game sound (names in GameSounds.kt). [rate]: 0.5 to 2, speed and pitch together.
   Future<void> playSound(String name, double rate) => _call('playSound', {'name': name, 'rate': rate});
+
+  /// Where the phone points, about 50 times a second while someone listens: the way its back looks
+  /// and the way the top of the screen points (east, north, up), the declination in degrees, and 1
+  /// when the compass is unsure. An error: this phone can't tell.
+  Stream<List<double>> pointing(double lat, double lon) =>
+      _sky.receiveBroadcastStream({'lat': lat, 'lon': lon}).map((e) => e as List<double>);
+
+  /// About where the phone is. [status]: "ok", "denied", "off" (location is switched off) or "none".
+  /// [ask]: show Android's question if it isn't allowed yet.
+  Future<({String status, double lat, double lon})> locate({required bool ask}) async {
+    try {
+      final m = await _channel.invokeMapMethod<String, Object?>('locate', {'ask': ask}) ?? {};
+      return (
+        status: m['status'] as String? ?? 'none',
+        lat: (m['lat'] as num? ?? 0).toDouble(),
+        lon: (m['lon'] as num? ?? 0).toDouble(),
+      );
+    } on PlatformException {
+      return (status: 'none', lat: 0.0, lon: 0.0);
+    }
+  }
 
   Future<void> _call(String method, [Map<String, Object?>? args]) async {
     try {

@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../../../domain/cities.dart';
 
-/// Pick the city to look at the sky from. null when closed without a choice.
-Future<City?> pickCity(BuildContext context, String current) => showModalBottomSheet<City>(
+/// Pick the city to look at the sky from; no city in the answer means the phone's own place.
+/// null when closed without a choice.
+Future<({City? city})?> pickCity(BuildContext context, String current) => showModalBottomSheet<({City? city})>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -13,6 +14,7 @@ Future<City?> pickCity(BuildContext context, String current) => showModalBottomS
 class _CitySheet extends StatefulWidget {
   const _CitySheet({required this.current});
 
+  /// The picked city, or empty with the phone's own place.
   final String current;
 
   @override
@@ -32,13 +34,20 @@ class _CitySheetState extends State<_CitySheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.my_location_rounded),
+              title: const Text('Use my location'),
+              subtitle: const Text('Approximate, and it stays on this phone'),
+              onTap: () => Navigator.of(context).pop((city: null)),
+            ),
+            const SizedBox(height: 4),
             TextField(
-              autofocus: true,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(hintText: 'Your city, or a big one near it', prefixIcon: Icon(Icons.search_rounded)),
               onChanged: (t) => setState(() => _text = t),
               onSubmitted: (_) {
-                if (found.isNotEmpty) Navigator.of(context).pop(found.first);
+                if (found.isNotEmpty) Navigator.of(context).pop((city: found.first));
               },
             ),
             const SizedBox(height: 8),
@@ -53,7 +62,7 @@ class _CitySheetState extends State<_CitySheet> {
                           title: Text(c.name),
                           subtitle: Text(c.country),
                           trailing: c.name == widget.current ? const Icon(Icons.check_rounded) : null,
-                          onTap: () => Navigator.of(context).pop(c),
+                          onTap: () => Navigator.of(context).pop((city: c)),
                         );
                       },
                     ),

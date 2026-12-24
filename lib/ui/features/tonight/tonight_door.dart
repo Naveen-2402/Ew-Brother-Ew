@@ -27,17 +27,17 @@ class _TonightDoorState extends State<TonightDoor> {
   /// The line and what it was worked out for.
   (String, String)? _done;
 
-  String _line(String name) {
+  String _line(City? place, String name) {
     final now = widget.now;
     final key = '$name ${now.day} ${now.hour} ${now.minute ~/ 10}';
-    if (_done?.$1 != key) _done = (key, tonightLine(cityNamed(name) ?? guessCity(now.timeZoneOffset), now));
+    if (_done?.$1 != key) _done = (key, tonightLine(place ?? guessCity(now.timeZoneOffset), now));
     return _done!.$2;
   }
 
   @override
   Widget build(BuildContext context) {
-    final name = context.select<AppController, String>((a) => a.settings.skyCity);
-    return Door(title: 'Tonight', line: _line(name), painter: const _DoorPainter(), onTap: () => openTonight(context));
+    final (here, city) = context.select<AppController, (String, String)>((a) => (a.settings.skyHere, a.settings.skyCity));
+    return Door(title: 'Tonight', line: _line(skyPlace(here, city), '$here $city'), painter: const _DoorPainter(), onTap: () => openTonight(context));
   }
 }
 

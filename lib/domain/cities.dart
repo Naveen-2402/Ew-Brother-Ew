@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// Places to look at the sky from. A city 100 km away moves the sky by only one degree, so the
 /// nearest big one is good enough.
 class City {
@@ -14,6 +16,34 @@ City? cityNamed(String name) {
     if (c.name == name) return c;
   }
   return null;
+}
+
+/// Where to look at the sky from: the phone's own place ([here], "13.1,80.3"), else the picked
+/// [city]. null: neither is known.
+City? skyPlace(String here, String city) => _placeAt(here) ?? cityNamed(city);
+
+/// Kept to a tenth of a degree (about 11 km): the sky needs no more.
+String placeText(double lat, double lon) => '${lat.toStringAsFixed(1)},${lon.toStringAsFixed(1)}';
+
+City? _placeAt(String text) {
+  final p = text.split(',');
+  if (p.length != 2) return null;
+  final lat = double.tryParse(p[0]);
+  final lon = double.tryParse(p[1]);
+  if (lat == null || lon == null || lat.abs() > 90 || lon.abs() > 180) return null;
+  var near = cities.first;
+  var best = double.infinity;
+  for (final c in cities) {
+    final km = _kmBetween(lat, lon, c.lat, c.lon);
+    if (km < best) (near, best) = (c, km);
+  }
+  final name = best < 40 ? near.name : (best < 400 ? 'Near ${near.name}' : 'Your place');
+  return City(name, near.country, lat, lon);
+}
+
+double _kmBetween(double lat, double lon, double lat2, double lon2) {
+  final across = ((lon2 - lon + 540) % 360 - 180) * math.cos((lat + lat2) * math.pi / 360);
+  return 111 * math.sqrt((lat2 - lat) * (lat2 - lat) + across * across);
 }
 
 /// Before the user has picked one: a city about where the phone's clock belongs.

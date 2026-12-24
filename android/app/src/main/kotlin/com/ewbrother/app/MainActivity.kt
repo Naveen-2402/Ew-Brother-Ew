@@ -29,6 +29,7 @@ import com.ewbrother.app.usage.UsageReader
 import com.ewbrother.app.widget.TodayWidget
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -42,6 +43,10 @@ class MainActivity : FlutterActivity() {
 
     private val main = Handler(Looper.getMainLooper())
     private var pendingBackup: MethodChannel.Result? = null
+
+    /** Tonight page: where the phone points and where it is. */
+    private var sky: SkySense? = null
+    private var pendingPlace: MethodChannel.Result? = null
 
     /** A request from outside (widget "+"), collected by Flutter with "takeLaunchAction". */
     private var launchAction: String? = null
@@ -97,11 +102,14 @@ class MainActivity : FlutterActivity() {
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         ch.setMethodCallHandler { call, result -> handle(call, result) }
         channel = ch
+        sky = SkySense(this).also { EventChannel(flutterEngine.dartExecutor.binaryMessenger, SKY_CHANNEL).setStreamHandler(it) }
         Notifier.ensureChannels(this)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         channel = null
+        sky?.stop()
+        sky = null
         GameSounds.release()
         super.cleanUpFlutterEngine(flutterEngine)
     }
@@ -125,6 +133,7 @@ class MainActivity : FlutterActivity() {
                 result.success(launchAction)
                 launchAction = null
             }
+            "locate" -> locate(call.argument<Boolean>("ask") == true, result)
             "openAccessibility" -> result.success(open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
             "openUsageAccess" -> result.success(open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)))
             "requestNotifications" -> {
@@ -365,6 +374,37 @@ class MainActivity : FlutterActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         // Flutter refreshes the permission list on this event.
         if (requestCode == REQ_NOTIF) notifyFlutter("serviceChanged")
+        if (requestCode == REQ_PLACE) {
+            val result = pendingPlace ?: return
+            pendingPlace = null
+            locate(false, result)
+        }
+    }
+
+    /**
+     * About where the phone is, for the Tonight page. [ask]: show Android's question if it isn't
+     * allowed yet; refused for good, the app's settings page opens instead.
+     */
+    private fun locate(ask: Boolean, result: MethodChannel.Result) {
+        val sense = sky
+        if (sense != null && sense.mayLocate()) {
+            sense.locate { result.success(it) }
+            return
+        }
+        if (!ask || pendingPlace != null) {
+            result.success(mapOf("status" to "denied"))
+            return
+        }
+        val prefs = getSharedPreferences("perm", MODE_PRIVATE)
+        val permission = Manifest.permission.ACCESS_COARSE_LOCATION
+        if (prefs.getBoolean("place_asked", false) && !shouldShowRequestPermissionRationale(permission)) {
+            open(appDetails())
+            result.success(mapOf("status" to "denied"))
+            return
+        }
+        prefs.edit().putBoolean("place_asked", true).apply()
+        pendingPlace = result
+        requestPermissions(arrayOf(permission), REQ_PLACE)
     }
 
     @Suppress("DEPRECATION")
@@ -494,6 +534,7 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val CHANNEL = "ew/native"
+        private const val SKY_CHANNEL = "ew/sky"
 
         /** Widget "+": open on Tasks with the New task form. */
         const val ACTION_ADD_TASK = "com.ewbrother.app.ADD_TASK"
@@ -510,6 +551,7 @@ class MainActivity : FlutterActivity() {
         private const val REQ_EXPORT = 41
         private const val REQ_IMPORT = 42
         private const val REQ_NOTIF = 7
+        private const val REQ_PLACE = 8
         private const val MAX_BACKUP_BYTES = 200L * 1024 * 1024
         private const val NOT_A_BACKUP = "not an Ew Brother Ew backup"
 

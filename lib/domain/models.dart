@@ -420,6 +420,10 @@ class AppSettings {
   /// A name in cities.dart, or empty.
   String get skyCity => _s(SettingsKeys.skyCity, '');
 
+  /// The phone's own place, or empty.
+  String get skyHere => _s(SettingsKeys.skyHere, '');
+  bool get skyAsked => _b(SettingsKeys.skyAsked, false);
+
   bool get tipWhySeen => _b(SettingsKeys.tipWhySeen, false);
 
   /// The focus habit's id, or null.

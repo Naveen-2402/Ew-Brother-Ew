@@ -51,9 +51,12 @@ class SettingsKeys {
   static const todayView = 'today_view';
   static const tasksLook = 'tasks_look';
 
-  /// The Tonight page: what it is drawn as, and the city it looks from (empty: guessed).
+  /// The Tonight page: what it is drawn as, the city it looks from (empty: guessed), or
+  /// the phone's own place ("13.1,80.3", used instead of the city), and whether that was asked for.
   static const tonightLook = 'tonight_look';
   static const skyCity = 'sky_city';
+  static const skyHere = 'sky_here';
+  static const skyAsked = 'sky_asked';
 
   /// The habit picked on the Sunday review to focus on (its id), pinned on Today.
   static const focusHabit = 'focus_habit';
