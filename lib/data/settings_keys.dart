@@ -56,6 +56,9 @@ class SettingsKeys {
   static const homeLook = 'home_look';
   static const tasksLook = 'tasks_look';
 
+  /// Whether the drawn skies follow the clock or are always day or always night.
+  static const skyTime = 'sky_time';
+
   /// The Tonight page: what it is drawn as, the city it looks from (empty: guessed), or
   /// the phone's own place ("13.1,80.3", used instead of the city), and whether that was asked for.
   static const tonightLook = 'tonight_look';

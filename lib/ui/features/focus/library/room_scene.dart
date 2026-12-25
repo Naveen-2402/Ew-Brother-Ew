@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../domain/library.dart';
 import '../../../../domain/puzzles/level_rng.dart';
+import '../../today/sky_scene.dart' show SkyLight;
 import '../scene_tools.dart';
 import 'book_art.dart';
 
@@ -94,7 +95,7 @@ class _RoomSceneState extends State<RoomScene> with SceneClock {
 
   @override
   Widget build(BuildContext context) {
-    final day = daylight(DateTime.now());
+    final day = SkyLight.held == null ? daylight(DateTime.now()) : SkyLight.now().day;
     return Stack(
       fit: StackFit.expand,
       children: [

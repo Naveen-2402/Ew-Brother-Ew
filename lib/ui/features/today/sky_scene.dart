@@ -8,7 +8,7 @@ import '../focus/scene_tools.dart';
 import '../play/game_scene.dart';
 
 /// The sky over Today and over the habit garden. It follows the phone's clock (stars and a moon,
-/// dawn, day, dusk); on Today a storm gathers as the reels near the limit. The sky is a shader
+/// dawn, day, dusk) unless Settings keep it at day or night; on Today a storm gathers as the reels near the limit. The sky is a shader
 /// (shaders/today_sky.frag), what stands in front of it is drawn on top.
 
 Color mixColor(Color a, Color b, double t) => Color.lerp(a, b, t)!;
@@ -46,8 +46,13 @@ class SkyLight {
       : day = _smooth(5.6, 7.4, hour) * (1 - _smooth(17.2, 19, hour)),
         glow = math.max(_bump(hour, 6.3, 0.75), _bump(hour, 18.2, 0.8));
 
-  /// The light now. It changes once a minute.
+  /// Settings > Appearance: the hour every sky that follows the clock stays at, or null. Set by EwApp.
+  static double? held;
+
+  /// The light now. It changes once a minute, or never while it is [held].
   factory SkyLight.now({double storm = 0}) {
+    final at = held;
+    if (at != null) return SkyLight(at, storm: storm);
     final t = DateTime.now();
     return SkyLight(t.hour + t.minute / 60, storm: storm);
   }

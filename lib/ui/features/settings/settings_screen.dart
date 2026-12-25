@@ -9,6 +9,7 @@ import '../../../domain/models.dart';
 import '../../app_controller.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
+import '../today/sky_scene.dart' show SkyLight;
 import 'detection_screen.dart';
 import 'focus_apps_screen.dart';
 import 'messages_screen.dart';
@@ -272,6 +273,23 @@ class SettingsScreen extends StatelessWidget {
                 options: const {'dark': 'Dark', 'light': 'Light', 'system': 'System'},
                 onChanged: (v) => app.update({SettingsKeys.theme: v}),
               ),
+              SwitchListTile(
+                value: s.skyTime == SkyTime.clock,
+                // Switched off, the pages stay as they look right now.
+                onChanged: (v) {
+                  final sky = v ? SkyTime.clock : (SkyLight.now().day > 0.5 ? SkyTime.day : SkyTime.night);
+                  app.remember({SettingsKeys.skyTime: sky.name}); // Flutter only
+                },
+                title: const Text('Day and night by the clock'),
+                subtitle: const Text('The pages get light and dark with the time. Off: pick one'),
+              ),
+              if (s.skyTime != SkyTime.clock)
+                ChoiceTile<SkyTime>(
+                  title: 'Always show',
+                  value: s.skyTime,
+                  options: const {SkyTime.day: 'Day', SkyTime.night: 'Night'},
+                  onChanged: (v) => app.remember({SettingsKeys.skyTime: v.name}), // Flutter only
+                ),
               ChoiceTile<HomeLook>(
                 title: 'Today, lower half',
                 value: s.homeLook,

@@ -100,6 +100,18 @@ class Task {
 /// The same three are in Kotlin GardenArt.
 enum PlantForm { flower, tree, pineapple }
 
+/// The hour the drawn skies show: the clock's, or always day or always night.
+enum SkyTime {
+  clock(null),
+  day(10.5),
+  night(22);
+
+  const SkyTime(this.hour);
+
+  /// 0 to 24, null for the clock's.
+  final double? hour;
+}
+
 /// What the lower half of Today is drawn as: under the lake, a wood with lanterns, or northern lights.
 enum HomeLook { lake, wood, lights }
 
@@ -421,6 +433,8 @@ class AppSettings {
 
   /// The picture on top of Today: 0 the village on its meadow, 1 the village by a lake, 2 out on the lake.
   int get todayView => _i(SettingsKeys.todayView, 0).clamp(0, 2);
+
+  SkyTime get skyTime => SkyTime.values.asNameMap()[_s(SettingsKeys.skyTime, '')] ?? SkyTime.clock;
 
   HomeLook get homeLook => HomeLook.values.asNameMap()[_s(SettingsKeys.homeLook, '')] ?? HomeLook.lake;
 

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/native_bridge.dart';
+import '../domain/models.dart' show SkyTime;
 import 'app_controller.dart';
 import 'core/celebrations.dart';
 import 'core/theme.dart';
@@ -20,6 +21,7 @@ import 'features/stats/stats_view_model.dart';
 import 'features/tasks/task_sheets.dart';
 import 'features/tasks/tasks_screen.dart';
 import 'features/tasks/tasks_view_model.dart';
+import 'features/today/sky_scene.dart' show SkyLight;
 import 'features/today/today_screen.dart';
 import 'features/today/today_view_model.dart';
 import 'features/tonight/tonight_screen.dart';
@@ -29,7 +31,8 @@ class EwApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = context.select<AppController, String>((a) => a.settings.theme);
+    final (theme, sky) = context.select<AppController, (String, SkyTime)>((a) => (a.settings.theme, a.settings.skyTime));
+    SkyLight.held = sky.hour; // before any page is built; an open page reads it when it is shown again
     return MaterialApp(
       title: 'Ew Brother Ew',
       debugShowCheckedModeBanner: false,

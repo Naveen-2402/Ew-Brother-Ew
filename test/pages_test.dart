@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 import 'package:ew_brother_ew/domain/days.dart';
 import 'package:ew_brother_ew/domain/last_time.dart';
 import 'package:ew_brother_ew/domain/letters.dart';
-import 'package:ew_brother_ew/domain/models.dart' show AppSettings, HomeLook, LastLook, LettersLook;
+import 'package:ew_brother_ew/domain/models.dart' show AppSettings, HomeLook, LastLook, LettersLook, SkyTime;
 import 'package:ew_brother_ew/ui/features/last/last_door.dart';
 import 'package:ew_brother_ew/ui/features/last/last_scene.dart';
 import 'package:ew_brother_ew/ui/features/letters/letter_art.dart';
@@ -14,6 +14,7 @@ import 'package:ew_brother_ew/ui/features/letters/sea_scene.dart';
 import 'package:ew_brother_ew/ui/features/today/below_lake.dart';
 import 'package:ew_brother_ew/ui/features/today/below_lights.dart';
 import 'package:ew_brother_ew/ui/features/today/below_wood.dart';
+import 'package:ew_brother_ew/ui/features/today/sky_scene.dart' show SkyLight;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -195,6 +196,18 @@ void main() {
     expect(const AppSettings({}).homeLook, HomeLook.lake);
     expect(const AppSettings({'home_look': 'wood'}).homeLook, HomeLook.wood);
     expect(const AppSettings({'home_look': 'gone'}).homeLook, HomeLook.lake);
+  });
+
+  test('the sky follows the clock until it is kept at day or night', () {
+    expect(const AppSettings({}).skyTime, SkyTime.clock);
+    expect(const AppSettings({'sky_time': 'night'}).skyTime, SkyTime.night);
+    addTearDown(() => SkyLight.held = null);
+    SkyLight.held = SkyTime.day.hour;
+    expect(SkyLight.now().day, 1);
+    expect(SkyLight.now().glow, lessThan(0.01));
+    SkyLight.held = SkyTime.night.hour;
+    expect(SkyLight.now(storm: 0.5), SkyLight(22, storm: 0.5));
+    expect(SkyLight.now().day, 0);
   });
 
   test('a lantern hangs from its rope and stays inside its picture', () {
