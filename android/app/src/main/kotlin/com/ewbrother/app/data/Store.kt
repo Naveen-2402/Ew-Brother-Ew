@@ -406,7 +406,11 @@ class Store(context: Context) {
      * habit no longer exists. [done]: that task is done, or that habit is fully done or paused
      * on the day asked for (always false for a text alert). Either way it isn't rung.
      */
-    data class AlertItem(val id: Long, val taskId: Long?, val habitId: Long?, val title: String?, val done: Boolean) {
+    data class AlertItem(
+        val id: Long, val taskId: Long?, val habitId: Long?, val title: String?, val done: Boolean,
+        /** The picture it rings with: index in AlertLook. */
+        val look: Int,
+    ) {
         val forItem: Boolean get() = taskId != null || habitId != null
     }
 
@@ -414,7 +418,7 @@ class Store(context: Context) {
         db.rawQuery(
             "SELECT a.task_id, a.habit_id, COALESCE(t.title, h.name, a.text), " +
                 "CASE WHEN a.task_id IS NOT NULL THEN COALESCE(t.is_done, 0) " +
-                "WHEN a.habit_id IS NOT NULL THEN (COALESCE(l.done, 0) = 1 OR EXISTS ($PAUSED_ON)) ELSE 0 END " +
+                "WHEN a.habit_id IS NOT NULL THEN (COALESCE(l.done, 0) = 1 OR EXISTS ($PAUSED_ON)) ELSE 0 END, a.look " +
                 "FROM alerts a LEFT JOIN tasks t ON t.id = a.task_id LEFT JOIN habits h ON h.id = a.habit_id " +
                 "LEFT JOIN habit_logs l ON l.habit_id = a.habit_id AND l.date = ? WHERE a.id = ?",
             arrayOf(today, today, today, id.toString()),
@@ -428,6 +432,7 @@ class Store(context: Context) {
                     habitId = if (c.isNull(1)) null else c.getLong(1),
                     title = if (c.isNull(2)) null else c.getString(2),
                     done = c.getInt(3) == 1,
+                    look = c.getInt(4),
                 )
             }
         }

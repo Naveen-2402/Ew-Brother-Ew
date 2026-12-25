@@ -128,7 +128,7 @@
             android:excludeFromRecents="true"
             android:launchMode="singleTask"
             android:taskAffinity=""
-            android:theme="@android:style/Theme.Material.NoActionBar" />
+            android:theme="@style/AlertTheme" />
 
         <!-- Alerts: plays the alert sound at alarm volume until answered (internal only) -->
         <service

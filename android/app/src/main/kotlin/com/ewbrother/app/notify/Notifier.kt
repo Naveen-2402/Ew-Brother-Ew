@@ -628,7 +628,7 @@ object Notifier {
             a.habitId != null -> "Habit"
             else -> "Alert"
         }
-        val r = AlertService.Ring(alertId, title, kind, a.forItem)
+        val r = AlertService.Ring(alertId, title, kind, a.forItem, a.look)
         if (!AlertService.start(ctx, r)) postAlertBackup(ctx, r)
     }
 
@@ -638,11 +638,11 @@ object Notifier {
     }
 
     /**
-     * A ringing alert: Done (task or habit only), Snooze 10 min, Dismiss. Swiping it away snoozes,
-     * so a stray swipe never loses an alert. Locked phone: [AlertActivity] full screen; phone in
+     * A ringing alert: Done (task or habit only), Snooze 10 min, Dismiss. Swiped away while it rings,
+     * it comes back ([AlertService.swiped]); a backup one snoozes. Locked phone: [AlertActivity] full screen; phone in
      * use: a heads-up. [fresh]: a new alert (pops up); false: a quiet update. [backup]: rings by
      * itself on the backup channel. [own]: [AlertService]'s own notification, the only one
-     * Android colours all over (designed notifications).
+     * Android colours all over (designed notifications). [again]: silenced by the power button until then.
      */
     fun alertNotification(
         ctx: Context,
@@ -650,6 +650,7 @@ object Notifier {
         fresh: Boolean,
         backup: Boolean = false,
         own: Boolean = false,
+        again: Long? = null,
     ): Notification {
         ensureChannels(ctx)
         val req = r.id.toInt()
@@ -663,12 +664,20 @@ object Notifier {
             .setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentTitle(r.title)
-            .setContentText(if (r.forItem) "${r.kind} alert" else r.kind)
+            .setContentText(
+                when {
+                    again != null -> "Silent, rings again at ${clock(again)}"
+                    r.forItem -> "${r.kind} alert"
+                    else -> r.kind
+                }
+            )
             .setContentIntent(screen)
             .setFullScreenIntent(screen, true)
-            .setDeleteIntent(snooze)
+            .setDeleteIntent(if (backup) snooze else broadcast(ctx, ActionReceiver.ACTION_ALERT_SWIPED, req, r.id))
             .setOngoing(true)
             .setOnlyAlertOnce(!fresh)
+        // Android may otherwise hold a service's notification back for 10 seconds.
+        if (own && Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         // Designed: the ringing service's notification in brinjal all over. Main thread here, so
         // the switch comes from the last read on the IO thread (postAlert), not the database.
         if (own && NotifCards.lastOn) b.setColorized(true).setColor(OverlayStyle.BRINJAL)

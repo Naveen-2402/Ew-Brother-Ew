@@ -123,7 +123,13 @@ class ActionReceiver : BroadcastReceiver() {
                 afterDataChange(ctx)
                 AlarmScheduler.scheduleAll(ctx) // a done task or habit gets no more reminders
             }
-            ACTION_ALERT_SNOOZE -> { // also a swipe on its notification, and 10 min unanswered
+            ACTION_ALERT_SWIPED -> AlertService.swiped(ctx, id)
+            ACTION_ALERT_AGAIN -> { // silenced by the power button, 10 min unanswered: rings now
+                store.snoozeAlert(id, System.currentTimeMillis())
+                AlertService.stop(ctx, id)
+                AlarmScheduler.scheduleAll(ctx)
+            }
+            ACTION_ALERT_SNOOZE -> { // also after ringing 10 min unanswered
                 store.snoozeAlert(id, System.currentTimeMillis() + SNOOZE_MS)
                 AlertService.stop(ctx, id)
                 AlarmScheduler.scheduleAll(ctx)
@@ -153,6 +159,8 @@ class ActionReceiver : BroadcastReceiver() {
         const val ACTION_ALERT_DONE = "com.ewbrother.app.ALERT_DONE"
         const val ACTION_ALERT_SNOOZE = "com.ewbrother.app.ALERT_SNOOZE"
         const val ACTION_ALERT_DISMISS = "com.ewbrother.app.ALERT_DISMISS"
+        const val ACTION_ALERT_SWIPED = "com.ewbrother.app.ALERT_SWIPED"
+        const val ACTION_ALERT_AGAIN = "com.ewbrother.app.ALERT_AGAIN"
         const val ACTION_FOCUS_BREAK = "com.ewbrother.app.FOCUS_BREAK"
         const val ACTION_FOCUS_AGAIN = "com.ewbrother.app.FOCUS_AGAIN"
         const val ACTION_FOCUS_STOP = "com.ewbrother.app.FOCUS_STOP"

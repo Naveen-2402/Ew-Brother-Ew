@@ -295,6 +295,10 @@ class HabitStatus {
 
 /// An alert waiting to ring: once at [at], for a task ([taskId]), a habit ([habitId]) or free text.
 /// [title] is that task's title, habit's name or the text.
+/// The picture an alert rings with. The database keeps the index: only add at the end.
+/// The same four are in Kotlin AlertLook, which draws them.
+enum AlertLook { lighthouse, rooster, owl, lanterns }
+
 class Alert {
   const Alert({required this.id, required this.at, required this.title, this.taskId, this.habitId});
 

@@ -2,6 +2,7 @@ package com.ewbrother.app
 
 import android.Manifest
 import android.app.AlarmManager
+import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -48,6 +49,10 @@ class MainActivity : FlutterActivity() {
     private var sky: SkySense? = null
     private var pendingPlace: MethodChannel.Result? = null
 
+    /** Opening the app asks for what alerts need: Android's notification question first, then [askAlertAccess]. */
+    private var askAccessNext = false
+    private var accessDialog: AlertDialog? = null
+
     /** A request from outside (widget "+"), collected by Flutter with "takeLaunchAction". */
     private var launchAction: String? = null
 
@@ -55,7 +60,7 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
             takeLaunchIntent(intent)
-            askNotifications()
+            if (askNotifications()) askAccessNext = true else askAlertAccess()
         }
         // After an app update the launcher still holds the old widget, which points at the old
         // build's view ids and shows "Can't load widget", and alarms may be gone. The update
@@ -66,6 +71,12 @@ class MainActivity : FlutterActivity() {
             TodayWidget.updateAll(app)
             AlarmScheduler.scheduleAll(app)
         }
+    }
+
+    override fun onDestroy() {
+        accessDialog?.dismiss()
+        accessDialog = null
+        super.onDestroy()
     }
 
     override fun onResume() {
@@ -160,10 +171,7 @@ class MainActivity : FlutterActivity() {
                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
                 result.success(open(settings) || open(appDetails()))
             }
-            "openFullScreen" -> { // Android 14+: "Full screen notifications" for Alerts
-                val page = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
-                result.success((Build.VERSION.SDK_INT >= 34 && open(page)) || open(appDetails()))
-            }
+            "openFullScreen" -> result.success(openFullScreen())
             "openAlertChannel" -> { // the Alerts channel's page (turned off or down to no pop-up)
                 val page = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
@@ -307,12 +315,41 @@ class MainActivity : FlutterActivity() {
     /**
      * Notifications off on Android 13+: show the system "Allow notifications?" dialog on every
      * app open. After two "Don't allow" taps Android stops showing it by itself, so this never
-     * nags; the Permissions screen then opens the settings page instead.
+     * nags; the Permissions screen then opens the settings page instead. Returns whether it asked.
      */
-    private fun askNotifications() {
-        if (Build.VERSION.SDK_INT < 33 || Notifier.canPost(this)) return
+    private fun askNotifications(): Boolean {
+        if (Build.VERSION.SDK_INT < 33 || Notifier.canPost(this)) return false
         getSharedPreferences("perm", MODE_PRIVATE).edit().putBoolean("notif_asked", true).apply()
         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
+        return true
+    }
+
+    /**
+     * Android 14+ with "Full screen notifications" off: asked on every app open. Android has no
+     * question of its own for this one, only a settings page with a switch, so a system-style
+     * dialog explains it and opens that page.
+     */
+    private fun askAlertAccess() {
+        if (mayFillScreen() || isFinishing || accessDialog != null) return
+        accessDialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Allow full screen alerts?")
+            .setMessage(
+                "When the phone is locked, an alert opens full screen with its Done and Snooze buttons. " +
+                    "Android asks for this on its own page: turn the switch on there, then come back.",
+            )
+            .setPositiveButton("Allow") { _, _ -> openFullScreen() }
+            .setNegativeButton("Not now", null)
+            .setOnDismissListener { accessDialog = null }
+            .show()
+    }
+
+    private fun mayFillScreen(): Boolean =
+        Build.VERSION.SDK_INT < 34 || getSystemService(NotificationManager::class.java)!!.canUseFullScreenIntent()
+
+    /** Android 14+: the "Full screen notifications" page, for alerts. */
+    private fun openFullScreen(): Boolean {
+        val page = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
+        return (Build.VERSION.SDK_INT >= 34 && open(page)) || open(appDetails())
     }
 
     private fun permissions(): Map<String, Boolean> {
@@ -324,7 +361,7 @@ class MainActivity : FlutterActivity() {
             "notifications" to Notifier.canPost(this),
             "battery" to pm.isIgnoringBatteryOptimizations(packageName),
             // Alerts full screen when locked (asked for on Android 14+ only).
-            "fullScreen" to (Build.VERSION.SDK_INT < 34 || getSystemService(NotificationManager::class.java)!!.canUseFullScreenIntent()),
+            "fullScreen" to mayFillScreen(),
             // Alert notifications can pop up: notifications on and the Alerts channel not turned down.
             "alertNotifications" to Notifier.alertsShown(this),
             // Alerts on time: always on Android 13+ (USE_EXACT_ALARM); can be turned off on 12.
@@ -376,7 +413,11 @@ class MainActivity : FlutterActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         // Flutter refreshes the permission list on this event.
-        if (requestCode == REQ_NOTIF) notifyFlutter("serviceChanged")
+        if (requestCode == REQ_NOTIF) {
+            notifyFlutter("serviceChanged")
+            if (askAccessNext) askAlertAccess()
+            askAccessNext = false
+        }
         if (requestCode == REQ_PLACE) {
             val result = pendingPlace ?: return
             pendingPlace = null

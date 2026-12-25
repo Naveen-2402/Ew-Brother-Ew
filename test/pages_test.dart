@@ -4,13 +4,14 @@ import 'dart:ui' as ui;
 import 'package:ew_brother_ew/domain/days.dart';
 import 'package:ew_brother_ew/domain/last_time.dart';
 import 'package:ew_brother_ew/domain/letters.dart';
-import 'package:ew_brother_ew/domain/models.dart' show AppSettings, HomeLook, LastLook, LettersLook, SkyTime;
+import 'package:ew_brother_ew/domain/models.dart' show AlertLook, AppSettings, HomeLook, LastLook, LettersLook, SkyTime;
 import 'package:ew_brother_ew/ui/features/last/last_door.dart';
 import 'package:ew_brother_ew/ui/features/last/last_scene.dart';
 import 'package:ew_brother_ew/ui/features/letters/letter_art.dart';
 import 'package:ew_brother_ew/ui/features/letters/letters_door.dart';
 import 'package:ew_brother_ew/ui/features/letters/post_scene.dart';
 import 'package:ew_brother_ew/ui/features/letters/sea_scene.dart';
+import 'package:ew_brother_ew/ui/features/today/alert_looks.dart';
 import 'package:ew_brother_ew/ui/features/today/below_lake.dart';
 import 'package:ew_brother_ew/ui/features/today/below_lights.dart';
 import 'package:ew_brother_ew/ui/features/today/below_wood.dart';
@@ -210,6 +211,14 @@ void main() {
     expect(SkyLight.now().day, 0);
   });
 
+  test('the pictures of an alert keep their numbers', () {
+    // Stored in the database and read by Kotlin AlertLook in this order.
+    expect(
+      [for (final l in AlertLook.values) l.name],
+      ['lighthouse', 'rooster', 'owl', 'lanterns'],
+    );
+  });
+
   test('a lantern hangs from its rope and stays inside its picture', () {
     for (final w in const [320.0, 390.0, 800.0]) {
       for (var i = 0; i < 24; i++) {
@@ -237,6 +246,7 @@ void main() {
               ThingPainter(look: look, fresh: () => fresh, waiting: fresh == 0, seed: 3, time: () => 5, turn: () => turn, alone: true),
         ],
         for (final look in LettersLook.values) LettersDoorPainter(look),
+        for (final look in AlertLook.values) AlertLookPainter(look),
         const LetterNightPainter(),
         const PostWallPainter(counter: 60),
         SeaPainter(sea: sea, time: () => 3),

@@ -54,6 +54,7 @@ class EwDatabase private constructor(context: Context) :
                 12 -> createV12Treats(db)
                 13 -> createV13HabitPlant(db)
                 14 -> createV14Pages(db)
+                15 -> createV15AlertLook(db)
             }
         }
     }
@@ -350,6 +351,12 @@ class EwDatabase private constructor(context: Context) :
         )
     }
 
+    /** v15: the picture an alert rings with (index in AlertLook). Alerts set before v15 get the four in turn. */
+    private fun createV15AlertLook(db: SQLiteDatabase) {
+        addColumn(db, "alerts", "look", "INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("UPDATE alerts SET look = id % 4")
+    }
+
     private fun addColumn(db: SQLiteDatabase, table: String, column: String, type: String) {
         val exists = db.rawQuery("PRAGMA table_info($table)", null).use { c ->
             var found = false
@@ -367,7 +374,7 @@ class EwDatabase private constructor(context: Context) :
 
     companion object {
         const val NAME = "focuspal.db"
-        const val VERSION = 14
+        const val VERSION = 15
 
         @Volatile
         private var instance: EwDatabase? = null

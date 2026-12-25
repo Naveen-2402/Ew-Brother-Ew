@@ -9,7 +9,9 @@ import '../../app_controller.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/every_picker.dart';
+import '../../core/widgets/picture_tile.dart';
 import '../tasks/task_sheets.dart';
+import 'alert_looks.dart';
 import 'below_lake.dart' show BellPainter;
 import 'below_wood.dart' show OwlPainter;
 
@@ -289,6 +291,9 @@ class _AlertFormState extends State<_AlertForm> with WidgetsBindingObserver {
   final _text = TextEditingController();
   DateTime? _at;
 
+  /// The picture it rings with; null: one at random.
+  AlertLook? _look;
+
   @override
   void initState() {
     super.initState();
@@ -332,6 +337,7 @@ class _AlertFormState extends State<_AlertForm> with WidgetsBindingObserver {
       taskId: _for == _For.task ? _taskId : null,
       habitId: _for == _For.habit ? _habitId : null,
       text: _for == _For.text ? text : null,
+      look: _look,
     );
   }
 
@@ -399,7 +405,32 @@ class _AlertFormState extends State<_AlertForm> with WidgetsBindingObserver {
                 if (v != null && mounted) setState(() => _at = v);
               },
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 8),
+            Text('Picture', style: context.type.titleMedium),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                for (final (look, label) in const [
+                  (null, 'Random'),
+                  (AlertLook.lighthouse, 'Lighthouse'),
+                  (AlertLook.rooster, 'Rooster'),
+                  (AlertLook.owl, 'Owl'),
+                  (AlertLook.lanterns, 'Lanterns'),
+                ]) ...[
+                  if (look != null) const SizedBox(width: 6),
+                  Expanded(
+                    child: PictureTile(
+                      label: label,
+                      says: '$label picture',
+                      on: _look == look,
+                      onTap: () => setState(() => _look = look),
+                      picture: look == null ? null : RepaintBoundary(child: CustomPaint(painter: AlertLookPainter(look))),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 12),
             Text(
               _for == _For.text
                   ? 'Rings with the alert sound until you answer.'

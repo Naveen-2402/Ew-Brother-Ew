@@ -11,7 +11,6 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -21,7 +20,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * The village at night, drawn in code: sky, hills, houses, a moon that fills up and the bell tower.
+ * The village at night, drawn in code: sky, hills, houses and a moon that fills up.
  * Shared by the pause screen, the alert screen and the home screen widget. No state, any thread.
  * All sizes are in the canvas's own units (dp after the caller has scaled it). Colours are 0xRRGGBB.
  */
@@ -32,7 +31,7 @@ object NightArt {
     /** Calm blue: the pause and the widget. */
     val TIDE = Night(0x070D22, 0x16264C, 0x47588C, 0x22305A, 0x142041, 0x0E1830, 0x080E1E)
 
-    /** Late dusk: the questions and the alert. */
+    /** Late dusk: the questions. */
     val DUSK = Night(0x0F0A1E, 0x2A1C46, 0x6E4668, 0x3A2750, 0x231836, 0x181024, 0x0D0915)
 
     class MoonTone(val bright: Int, val body: Int, val dark: Int)
@@ -367,146 +366,5 @@ object NightArt {
     /** A box with a round top. */
     internal fun arch(l: Float, t: Float, r: Float, b: Float, round: Float) = Path().apply {
         addRoundRect(RectF(l, t, r, b), floatArrayOf(round, round, round, round, 1f, 1f, 1f, 1f), Path.Direction.CW)
-    }
-
-    // ------------------------------------------------------------------ the bell tower
-
-    /*
-     * The tower is 220 units high and 142 wide with x = 0 in the middle, base at y = 220.
-     * Draw [towerBack], [bell], then [towerFront].
-     */
-    const val TOWER = 220f
-    private const val LEFT = -58f
-    private const val RIGHT = 58f
-    private const val FLOOR = 158f
-    private const val CEILING = 62f
-
-    private fun bricks(c: Canvas, x: Float, y: Float, w: Float, h: Float, seed: Int) {
-        c.save()
-        c.clipRect(x, y, x + w, y + h)
-        val gap = line(col(0x140C1E, 0.42f), 1f)
-        val pale = fill(col(0xFFDCB4, 0.07f))
-        var row = 0
-        while (row * 9 < h) {
-            val top = y + row * 9
-            c.drawLine(x, top, x + w, top, gap)
-            var bx = x - (if (row % 2 == 1) 9 else 0)
-            var k = 0
-            while (bx < x + w) {
-                if (hash(row * 31 + k, seed) > 0.7f) c.drawRect(bx, top, bx + 18, top + 9, pale)
-                c.drawLine(bx, top, bx, top + 9, gap)
-                bx += 18
-                k++
-            }
-            row++
-        }
-        c.restore()
-    }
-
-    /** The shaft and the lit room the bell hangs in. */
-    fun towerBack(c: Canvas) {
-        glow(c, 0f, 112f, 110f, 0xFFA040, 0.40f)
-        c.drawRect(LEFT, CEILING, RIGHT, FLOOR, linear(0f, CEILING, 0f, FLOOR, 0f to col(0x1A1026), 1f to col(0x7A3F1C)))
-        c.drawRect(
-            -50f, FLOOR + 10, 50f, TOWER,
-            linear(-50f, 0f, 50f, 0f, 0f to col(0x9A8798), 0.5f to col(0x75657C), 1f to col(0x3E3450)),
-        )
-        bricks(c, -50f, FLOOR + 10, 100f, TOWER - FLOOR - 10, 3)
-        glow(c, 0f, 196f, 22f, 0xFFA040, 0.5f)
-        c.drawPath(arch(-6f, 186f, 6f, 206f, 6f), fill(col(0xFFD680)))
-        val bar = fill(col(0x3E3450))
-        c.drawRect(-0.8f, 186f, 0.8f, 206f, bar)
-        c.drawRect(-6f, 196f, 6f, 197.5f, bar)
-    }
-
-    /** The bell, turned by [angle] (radians). */
-    fun bell(c: Canvas, angle: Float) {
-        val degrees = (angle * 180 / PI).toFloat()
-        c.save()
-        c.translate(0f, 74f)
-        c.rotate(degrees)
-        c.save()
-        c.rotate(-degrees * 1.9f)
-        c.drawLine(0f, 20f, 0f, 62f, line(col(0x5A3A1A), 3f))
-        c.drawCircle(0f, 66f, 6.5f, radial(-2f, 64f, 9f, 0f to col(0xFFE2A0), 1f to col(0x8A5520)))
-        c.restore()
-        val body = Path().apply {
-            moveTo(-9f, 6f)
-            cubicTo(-24f, 12f, -22f, 40f, -34f, 56f)
-            quadTo(0f, 64f, 34f, 56f)
-            cubicTo(22f, 40f, 24f, 12f, 9f, 6f)
-            quadTo(0f, 1f, -9f, 6f)
-            close()
-        }
-        c.drawPath(
-            body,
-            linear(
-                -34f, 0f, 34f, 0f,
-                0f to col(0x8A4F16), 0.25f to col(0xFFD98A), 0.42f to col(0xFFF3C8), 0.62f to col(0xE8A038), 1f to col(0x6A380E),
-            ),
-        )
-        c.save()
-        c.clipPath(body)
-        val band = Path()
-        for ((y, bend, width) in listOf(Triple(22f, 2.5f, 2f), Triple(27f, 2.5f, 1f), Triple(46f, 5f, 2.4f))) {
-            band.reset()
-            band.moveTo(-36f, y)
-            band.quadTo(0f, y + 2 * bend, 36f, y)
-            c.drawPath(band, line(col(0x5A300C, 0.55f), width))
-        }
-        c.restore()
-        c.drawCircle(0f, 2f, 5f, fill(col(0x5A3A1A)))
-        c.restore()
-    }
-
-    /** The beam, the front wall with its arch, the ledges and the roof. */
-    fun towerFront(c: Canvas) {
-        c.drawRect(LEFT, 68f, RIGHT, 77f, linear(0f, 68f, 0f, 78f, 0f to col(0x7A5030), 1f to col(0x3A2210)))
-        val opening = Path().apply {
-            moveTo(-42f, FLOOR)
-            lineTo(-42f, 104f)
-            arcTo(RectF(-42f, 62f, 42f, 146f), 180f, 180f, false)
-            lineTo(42f, FLOOR)
-        }
-        val wall = Path().apply {
-            addRect(LEFT - 4, CEILING, RIGHT + 4, FLOOR, Path.Direction.CW)
-            op(Path(opening).apply { close() }, Path.Op.DIFFERENCE)
-        }
-        c.drawPath(wall, linear(LEFT, 0f, RIGHT, 0f, 0f to col(0xA48EA0), 0.5f to col(0x7C6A82), 1f to col(0x443856)))
-        c.save()
-        c.clipPath(wall)
-        bricks(c, LEFT - 4, CEILING, RIGHT - LEFT + 8, FLOOR - CEILING, 5)
-        c.restore()
-        c.drawPath(opening, line(col(0xFFC46E, 0.55f), 2.4f))
-        ledge(c, FLOOR, 10f)
-        ledge(c, CEILING - 7, 8f)
-
-        val roof = Path().apply {
-            moveTo(LEFT - 13, CEILING - 7)
-            quadTo(-20f, 40f, 0f, 4f)
-            quadTo(20f, 40f, RIGHT + 13, CEILING - 7)
-            close()
-        }
-        c.drawPath(roof, linear(LEFT, 0f, RIGHT, 0f, 0f to col(0x8C78C0), 0.45f to col(0x5A4688), 1f to col(0x2A2048)))
-        c.save()
-        c.clipPath(roof)
-        val tile = line(col(0x0F081E, 0.4f), 1f)
-        val row = Path()
-        for (y in 12 until 56 step 7) {
-            row.reset()
-            row.moveTo(LEFT - 14, y + 3f)
-            row.quadTo(0f, y + 9f, RIGHT + 14, y + 3f)
-            c.drawPath(row, tile)
-        }
-        c.restore()
-        c.drawCircle(0f, 3.5f, 3.5f, fill(col(0xFFD680)))
-    }
-
-    private fun ledge(c: Canvas, y: Float, out: Float) {
-        c.drawRoundRect(
-            LEFT - out, y, RIGHT + out, y + 11, 2f, 2f,
-            linear(LEFT, 0f, RIGHT, 0f, 0f to col(0xC8B0B0), 0.5f to col(0x94809A), 1f to col(0x544668)),
-        )
-        c.drawRect(LEFT - out, y + 8, RIGHT + out, y + 11, fill(col(0x0F0819, 0.35f)))
     }
 }

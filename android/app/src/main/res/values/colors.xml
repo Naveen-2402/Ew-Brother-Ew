@@ -7,7 +7,6 @@
     <color name="muted">#A99DB5</color>
     <color name="pista">#A6E38E</color>
     <color name="haldi">#FFB547</color>
-    <color name="pista_pressed">#8BC973</color>
     <color name="pista_frame">#4DA6E38E</color>
     <!-- Home screen widget: the village at night (same night as art/NightArt.kt) -->
     <color name="night_ground">#0E1830</color>

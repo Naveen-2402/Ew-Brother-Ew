@@ -11,6 +11,7 @@ import '../../core/habit_icons.dart';
 import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/every_picker.dart';
+import '../../core/widgets/picture_tile.dart';
 import '../today/sky_scene.dart';
 import 'garden_scene.dart';
 import 'pause_sheet.dart';
@@ -443,41 +444,12 @@ class _PlantTileState extends State<_PlantTile> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.ew;
-    return Semantics(
-      button: true,
-      selected: widget.on,
-      label: '${widget.label} plant',
-      excludeSemantics: true,
-      child: InkWell(
-        onTap: widget.onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
-          decoration: BoxDecoration(
-            color: c.surfaceHigh,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: widget.on ? c.good : Colors.transparent, width: 2),
-          ),
-          child: Column(
-            children: [
-              SizedBox(
-                height: 60,
-                width: double.infinity,
-                child: widget.form == null
-                    ? Icon(Icons.shuffle_rounded, size: 28, color: widget.on ? c.good : c.muted)
-                    : RepaintBoundary(child: CustomPaint(painter: _PlantTilePainter(_plant, _noon))),
-              ),
-              const SizedBox(height: 4),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(widget.label, style: ewText(12.5, widget.on ? 680 : 540, color: c.text)),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return PictureTile(
+      label: widget.label,
+      says: '${widget.label} plant',
+      on: widget.on,
+      onTap: widget.onTap,
+      picture: widget.form == null ? null : RepaintBoundary(child: CustomPaint(painter: _PlantTilePainter(_plant, _noon))),
     );
   }
 }

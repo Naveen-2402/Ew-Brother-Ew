@@ -12,13 +12,12 @@ import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 import kotlin.concurrent.thread
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * The village at night behind the pause screen and the alert screen. It shows plain sky colours at
+ * The village at night behind the pause screen. It shows plain sky colours at
  * once and paints the picture on its own thread, so the screen is never late. Only the moonlight on
  * the water moves; it stops after a minute, and never starts with animations turned off.
  */
@@ -32,14 +31,6 @@ class NightSceneView @JvmOverloads constructor(context: Context, attrs: Attribut
     /** A moon in the sky on the right. Without it the light on the water is in the middle. */
     var moon = false
 
-    /** Where the houses stand, in px from the top; 0 = at 70% of the height. */
-    var horizon = 0f
-        set(value) {
-            if (abs(value - field) < 1f) return
-            field = value
-            paintPicture()
-        }
-
     private val density = resources.displayMetrics.density
     private val still = !ValueAnimator.areAnimatorsEnabled()
     private val opened = SystemClock.uptimeMillis()
@@ -51,7 +42,8 @@ class NightSceneView @JvmOverloads constructor(context: Context, attrs: Attribut
     private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
     private val box = RectF()
 
-    private fun horizonPx(h: Int): Float = if (horizon > 0) horizon.coerceIn(h * 0.2f, h * 0.95f) else h * 0.70f
+    /** Where the houses stand, in px from the top. */
+    private fun horizonPx(h: Int): Float = h * 0.70f
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)

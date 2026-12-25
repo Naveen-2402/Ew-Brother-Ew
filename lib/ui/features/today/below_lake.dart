@@ -195,7 +195,7 @@ class LakeFloorPainter extends CustomPainter {
       canvas.drawRect(Rect.fromLTWH(scatter(i, 71) * w, _line + scatter(i, 72) * (h - _line), 1.3, 1.3), grain);
     }
     canvas.restore();
-    _coral(canvas, Offset(26, _line + 26), 1, const Color(0xFFE8607A), 3);
+    _coral(canvas, const Offset(26, _line + 26), 1, const Color(0xFFE8607A), 3);
     _coral(canvas, Offset(w - 20, _line + 32), 0.9, const Color(0xFFF08A50), 5);
     _coral(canvas, Offset(w * 0.55, _line + 10), 0.5, const Color(0xFFA070E0), 8);
   }

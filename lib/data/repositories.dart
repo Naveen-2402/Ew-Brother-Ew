@@ -647,13 +647,14 @@ class AlertsRepository {
     ];
   }
 
-  /// One of [taskId], [habitId] or [text].
-  Future<void> add(DateTime at, {int? taskId, int? habitId, String? text}) async {
+  /// One of [taskId], [habitId] or [text]. No [look]: one at random.
+  Future<void> add(DateTime at, {int? taskId, int? habitId, String? text, AlertLook? look}) async {
     await _db.db.insert('alerts', {
       'ring_at': at.millisecondsSinceEpoch,
       'task_id': taskId,
       'habit_id': habitId,
       'text': text?.trim(),
+      'look': (look ?? AlertLook.values[Random().nextInt(AlertLook.values.length)]).index,
     });
     await _changed();
   }

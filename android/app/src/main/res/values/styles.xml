@@ -13,6 +13,15 @@
         <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
     </style>
 
+    <!-- The full-screen alert: its picture goes behind both bars, without a whitish film. -->
+    <style name="AlertTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/brinjal</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceStatusBarContrast" tools:targetApi="29">false</item>
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
+    </style>
+
     <!-- Home screen widget (layouts widget_today*.xml) -->
     <style name="WidgetTaskRow">
         <item name="android:layout_width">match_parent</item>
