@@ -20,15 +20,16 @@ double villageLight(int earned, int full) => earned <= 0 ? 0 : 0.12 + 0.88 * mat
 
 /// Where everything stands, in px.
 class VillageLayout {
-  /// [top]: height of the status bar. [text]: the text scale, for taller rows.
-  VillageLayout({required this.width, required double top, required double text}) {
+  /// [top]: height of the status bar. [text]: the text scale, for taller rows. [foot]: what the bar
+  /// at the bottom covers; the land goes on behind it.
+  VillageLayout({required this.width, required double top, required double text, double foot = 0}) {
     unit = math.min(width, 480) / 360;
     head = top + 132 * math.max(unit, text);
     row = math.max(212 * text, 198 * unit);
     swing = width * 0.24;
     gap = 124 * unit;
     river = head + 4.70 * row + 74 * unit;
-    height = head + villagePlaces * row + gap + 10;
+    height = head + villagePlaces * row + gap + 10 + foot;
   }
 
   final double width;

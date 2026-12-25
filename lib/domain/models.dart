@@ -100,6 +100,9 @@ class Task {
 /// The same three are in Kotlin GardenArt.
 enum PlantForm { flower, tree, pineapple }
 
+/// What the lower half of Today is drawn as: under the lake, a wood with lanterns, or northern lights.
+enum HomeLook { lake, wood, lights }
+
 /// What the Tasks page is drawn as.
 enum TasksLook { boats, train, washing }
 
@@ -418,6 +421,8 @@ class AppSettings {
 
   /// The picture on top of Today: 0 the village on its meadow, 1 the village by a lake, 2 out on the lake.
   int get todayView => _i(SettingsKeys.todayView, 0).clamp(0, 2);
+
+  HomeLook get homeLook => HomeLook.values.asNameMap()[_s(SettingsKeys.homeLook, '')] ?? HomeLook.lake;
 
   TasksLook get tasksLook => TasksLook.values.asNameMap()[_s(SettingsKeys.tasksLook, '')] ?? TasksLook.boats;
 

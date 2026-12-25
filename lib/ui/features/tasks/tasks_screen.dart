@@ -165,7 +165,7 @@ class _TasksPageState extends State<_TasksPage> with GameLoop<_TasksPage> {
     _head = top + 32 + math.max(48.0, text.scale(28) * 1.1 + text.scale(12.5) * 1.35);
     // Sheets and dialogs use the page's own context: they keep the app's colours.
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      value: barsOnDark,
       child: Theme(
         data: _scene,
         child: Material(
@@ -253,7 +253,7 @@ class _TasksPageState extends State<_TasksPage> with GameLoop<_TasksPage> {
     final washing = widget.look == TasksLook.washing;
     return ReorderableListView.builder(
       scrollController: _scroll,
-      padding: const EdgeInsets.only(top: 8, bottom: 24),
+      padding: EdgeInsets.only(top: 8, bottom: 24 + MediaQuery.paddingOf(page).bottom),
       itemCount: vm.open.length,
       onReorderItem: vm.reorder,
       proxyDecorator: (child, _, _) => Material(

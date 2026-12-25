@@ -50,6 +50,8 @@ flutter:
     - shaders/letter.frag
     - shaders/today_sky.frag
     - shaders/mountain.frag
+    - shaders/deep_water.frag
+    - shaders/northern_lights.frag
   fonts:
     - family: Bricolage
       fonts:

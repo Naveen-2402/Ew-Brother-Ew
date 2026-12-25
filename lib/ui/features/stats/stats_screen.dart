@@ -48,7 +48,7 @@ class _StatsScreenState extends State<StatsScreen> {
     void open(DayRecord r) => showDaySheet(context, r);
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      value: barsOnDark,
       child: Theme(
         data: _theme,
         child: ScenePage(

@@ -474,7 +474,14 @@ class VillageHillPainter extends CustomPainter {
 /// A page whose first item is a scene that reaches up behind the status bar. Once the scene has
 /// scrolled away, a strip of the page's colour keeps the status bar readable.
 class ScenePage extends StatefulWidget {
-  const ScenePage({super.key, required this.scene, this.ground, required this.children, this.onRefresh});
+  const ScenePage({
+    super.key,
+    required this.scene,
+    this.ground,
+    required this.children,
+    this.onRefresh,
+    this.toEdge = false,
+  });
 
   final Widget scene;
 
@@ -482,6 +489,9 @@ class ScenePage extends StatefulWidget {
   final Widget? ground;
   final List<Widget> children;
   final Future<void> Function()? onRefresh;
+
+  /// The last child is a picture that goes on behind the floating bar by itself.
+  final bool toEdge;
 
   @override
   State<ScenePage> createState() => _ScenePageState();
@@ -513,11 +523,12 @@ class _ScenePageState extends State<ScenePage> {
 
   @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top;
+    final safe = MediaQuery.paddingOf(context);
+    final top = safe.top;
     final refresh = widget.onRefresh;
     final list = ListView(
       controller: _scroll,
-      padding: const EdgeInsets.only(bottom: 32),
+      padding: EdgeInsets.only(bottom: widget.toEdge ? 0 : 32 + safe.bottom), // clear of the floating bar
       children: [
         NightTheme(child: KeyedSubtree(key: _scene, child: widget.scene)),
         ...widget.children,

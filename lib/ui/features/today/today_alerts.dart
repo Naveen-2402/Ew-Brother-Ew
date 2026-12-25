@@ -10,6 +10,8 @@ import '../../core/theme.dart';
 import '../../core/widgets/common.dart';
 import '../../core/widgets/every_picker.dart';
 import '../tasks/task_sheets.dart';
+import 'below_lake.dart' show BellPainter;
+import 'below_wood.dart' show OwlPainter;
 
 /// Today's "Alerts" section: the next alerts (3, "Show all" for more), + New, and a row for each
 /// phone setting that would keep alerts from ringing well (notifications, exact alarms on
@@ -18,7 +20,16 @@ import '../tasks/task_sheets.dart';
 /// its time with the alarm sound at alarm volume (full screen when the phone is locked) until
 /// answered; 10 minutes unanswered, it snoozes itself and rings again. It doesn't ring if its task or habit is already done.
 class TodayAlerts extends StatefulWidget {
-  const TodayAlerts({super.key});
+  const TodayAlerts({super.key, required this.look, required this.page, required this.time, required this.frame});
+
+  final HomeLook look;
+
+  /// The page's own context for the sheet: it keeps the app's colours.
+  final BuildContext page;
+
+  /// The clock of the picture around it.
+  final double Function() time;
+  final Listenable frame;
 
   @override
   State<TodayAlerts> createState() => _TodayAlertsState();
@@ -77,11 +88,12 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
     final app = context.read<AppController>();
     final tasks = context.read<TasksRepository>();
     final habits = context.read<HabitsRepository>();
+    final page = widget.page;
     final t = await tasks.list(app.dayStart);
     final h = await habits.statuses(app.today);
-    if (!mounted) return;
+    if (!mounted || !page.mounted) return;
     await showModalBottomSheet<void>(
-      context: context,
+      context: page,
       isScrollControlled: true,
       builder: (_) => _AlertForm(
         repo: _repo,
@@ -142,8 +154,6 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
           _fix(Icons.fullscreen_rounded, 'Allow full screen',
               'Off: the next alert rings as a banner, not over the lock screen. Some phones turn this off by themselves.',
               _bridge.openFullScreen),
-        if (_loaded && _alerts.isEmpty)
-          EmptyState(line: 'No alerts.', action: 'New alert', onPressed: _new),
         for (final a in shown)
           ListTile(
             contentPadding: const EdgeInsets.only(left: 20, right: 8),
@@ -174,7 +184,76 @@ class _TodayAlertsState extends State<TodayAlerts> with WidgetsBindingObserver {
               ),
             ),
           ),
+        _Keeper(
+          look: widget.look,
+          awake: _alerts.isNotEmpty,
+          empty: _loaded && _alerts.isEmpty,
+          time: widget.time,
+          frame: widget.frame,
+          onTap: _new,
+        ),
       ],
+    );
+  }
+}
+
+/// The end of the page: the bell on the lake floor or the owl on its branch, asleep while no alert is
+/// set. A tap on it makes a new one, like "New".
+class _Keeper extends StatelessWidget {
+  const _Keeper({
+    required this.look,
+    required this.awake,
+    required this.empty,
+    required this.time,
+    required this.frame,
+    required this.onTap,
+  });
+
+  final HomeLook look;
+  final bool awake;
+  final bool empty;
+  final double Function() time;
+  final Listenable frame;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final (line, tall, room) = switch (look) {
+      HomeLook.lake => ('No alerts. The bell is asleep.', 134.0, 120.0),
+      HomeLook.wood => ('No alerts. The owl sleeps.', 156.0, 150.0),
+      HomeLook.lights => ('No alerts.', 124.0, 20.0),
+    };
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: tall),
+      child: Stack(
+        children: [
+          if (look != HomeLook.lights)
+            Positioned(
+              right: look == HomeLook.lake ? 14 : 0,
+              bottom: look == HomeLook.lake ? 22 : 30,
+              child: ExcludeSemantics(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onTap,
+                  child: RepaintBoundary(
+                    child: TweenAnimationBuilder<double>(
+                      tween: Tween(end: awake ? 1 : 0),
+                      duration: const Duration(milliseconds: 600),
+                      curve: Curves.easeOutCubic,
+                      builder: (_, v, _) => look == HomeLook.lake
+                          ? CustomPaint(size: BellPainter.size, painter: BellPainter(awake: v, time: time, repaint: frame))
+                          : CustomPaint(size: OwlPainter.size, painter: OwlPainter(awake: v, time: time, repaint: frame)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(20, 6, room, 90),
+            child: empty ? Text(line, style: context.type.bodyMedium?.copyWith(color: context.ew.muted)) : const SizedBox.shrink(),
+          ),
+        ],
+      ),
     );
   }
 }

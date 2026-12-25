@@ -128,6 +128,19 @@ TextStyle ewText(
       letterSpacing: letterSpacing,
     );
 
+/// The phone's bars over a dark or a light page: see-through, so the page reaches the very edge of
+/// the screen. Without the last line Android may lay a whitish film behind the gesture bar.
+SystemUiOverlayStyle _barsOver(SystemUiOverlayStyle style, Brightness marks) => style.copyWith(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarIconBrightness: marks,
+      systemNavigationBarContrastEnforced: false,
+    );
+
+final SystemUiOverlayStyle barsOnDark = _barsOver(SystemUiOverlayStyle.light, Brightness.light);
+final SystemUiOverlayStyle barsOnLight = _barsOver(SystemUiOverlayStyle.dark, Brightness.dark);
+
 /// [colors]: other than the app's own, for a drawn page.
 ThemeData buildTheme(Brightness brightness, {EwColors? colors}) {
   final c = colors ?? (brightness == Brightness.dark ? EwColors.dark : EwColors.light);
@@ -190,9 +203,7 @@ ThemeData buildTheme(Brightness brightness, {EwColors? colors}) {
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: ewText(20, 680, color: c.text),
-      systemOverlayStyle: brightness == Brightness.dark
-          ? SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent)
-          : SystemUiOverlayStyle.dark.copyWith(statusBarColor: Colors.transparent),
+      systemOverlayStyle: brightness == Brightness.dark ? barsOnDark : barsOnLight,
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: c.surface,

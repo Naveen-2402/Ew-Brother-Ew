@@ -176,8 +176,10 @@ class TasksBackdrop extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, box) {
           final h = box.maxHeight;
-          final land = look == TasksLook.washing ? math.min(_town, h * 0.4) : math.max(1.0, h - head);
-          final top = MediaQuery.paddingOf(context).top;
+          final safe = MediaQuery.paddingOf(context);
+          final foot = safe.bottom; // behind the floating bar
+          final land = look == TasksLook.washing ? math.min(_town + foot, h * 0.4) : math.max(1.0, h - head);
+          final top = safe.top;
           final path = switch (look) {
             TasksLook.boats => SkyPath(from: 0.44, span: 0.30, top: top * 0.4),
             TasksLook.train => SkyPath(from: 0.40, span: 0.38, top: top * 0.4),
@@ -195,11 +197,11 @@ class TasksBackdrop extends StatelessWidget {
                   valueListenable: light,
                   builder: (context, l, _) => StillPicture(
                     painter: switch (look) {
-                      TasksLook.boats => _LakeStill(l, h - land, room),
+                      TasksLook.boats => _LakeStill(l, h - land, room, foot),
                       TasksLook.train => _FieldStill(l, h - land, room),
                       TasksLook.washing => _RoofsStill(l, h - land, head),
                     },
-                    id: (look, l, land, look == TasksLook.washing ? head : room),
+                    id: (look, l, land, foot, look == TasksLook.washing ? head : room),
                     color: const Color(0x00000000),
                   ),
                 ),
@@ -233,11 +235,14 @@ Paint _across(double from, double to, List<Color> colors, [List<double>? stops])
 // ---- Paper boats.
 
 class _LakeStill extends CustomPainter {
-  _LakeStill(this.l, this.hz, this.busy);
+  _LakeStill(this.l, this.hz, this.busy, this.foot);
 
   final SkyLight l;
   final double hz;
   final double busy;
+
+  /// What the bar at the bottom covers: only water there.
+  final double foot;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -260,9 +265,9 @@ class _LakeStill extends CustomPainter {
       (0.33, 248.0, 17.0, false),
       (0.83, 360.0, 18.0, false),
     ]) {
-      if (h - up - 40 > busy) _lily(canvas, Offset(w * x, h - up), r, flower);
+      if (h - foot - up - 40 > busy) _lily(canvas, Offset(w * x, h - foot - up), r, flower);
     }
-    if (h - 150 > busy) paintReeds(canvas, l, Offset(6, h + 6), 13, 116);
+    if (h - foot - 150 > busy) paintReeds(canvas, l, Offset(6, h + 6), 13, 116 + foot);
   }
 
   void _lily(Canvas canvas, Offset at, double r, bool flower) {

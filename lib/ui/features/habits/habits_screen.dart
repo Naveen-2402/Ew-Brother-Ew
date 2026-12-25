@@ -102,7 +102,7 @@ class _GardenState extends State<_Garden> with GameLoop<_Garden> {
     final today = vm.app.today;
     final bright = brightLawn(light);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (bright ? SystemUiOverlayStyle.dark : SystemUiOverlayStyle.light).copyWith(statusBarColor: Colors.transparent),
+      value: bright ? barsOnLight : barsOnDark,
       child: Theme(
         data: bright ? _day : _night,
         child: ScenePage(

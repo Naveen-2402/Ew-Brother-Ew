@@ -4,17 +4,20 @@ import 'dart:ui' as ui;
 import 'package:ew_brother_ew/domain/days.dart';
 import 'package:ew_brother_ew/domain/last_time.dart';
 import 'package:ew_brother_ew/domain/letters.dart';
-import 'package:ew_brother_ew/domain/models.dart' show LastLook, LettersLook;
+import 'package:ew_brother_ew/domain/models.dart' show AppSettings, HomeLook, LastLook, LettersLook;
 import 'package:ew_brother_ew/ui/features/last/last_door.dart';
 import 'package:ew_brother_ew/ui/features/last/last_scene.dart';
 import 'package:ew_brother_ew/ui/features/letters/letter_art.dart';
 import 'package:ew_brother_ew/ui/features/letters/letters_door.dart';
 import 'package:ew_brother_ew/ui/features/letters/post_scene.dart';
 import 'package:ew_brother_ew/ui/features/letters/sea_scene.dart';
+import 'package:ew_brother_ew/ui/features/today/below_lake.dart';
+import 'package:ew_brother_ew/ui/features/today/below_lights.dart';
+import 'package:ew_brother_ew/ui/features/today/below_wood.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// The pages Last time and Letters.
+/// The pages Last time and Letters, and the pictures of Today's lower half.
 void main() {
   const today = '2026-12-25';
 
@@ -188,7 +191,26 @@ void main() {
     });
   });
 
+  test('the lower half of Today is the lake until another look is picked', () {
+    expect(const AppSettings({}).homeLook, HomeLook.lake);
+    expect(const AppSettings({'home_look': 'wood'}).homeLook, HomeLook.wood);
+    expect(const AppSettings({'home_look': 'gone'}).homeLook, HomeLook.lake);
+  });
+
+  test('a lantern hangs from its rope and stays inside its picture', () {
+    for (final w in const [320.0, 390.0, 800.0]) {
+      for (var i = 0; i < 24; i++) {
+        final rope = ropeAt(w * (i + 0.5) / 24, w);
+        expect(rope, inInclusiveRange(4, 24));
+        final middle = LanternPainter.middle(rope, i);
+        expect(middle - 33, greaterThan(rope), reason: '$w $i');
+        expect(middle + 44, lessThanOrEqualTo(LanternPainter.tall), reason: '$w $i');
+      }
+    }
+  });
+
   test('every picture paints', () {
+    final still = ValueNotifier<int>(0);
     const sizes = [Size(103, 136), Size(180, thingTall), Size(390, 250), Size(390, 844)];
     final sea = SeaLayout(const Size(390, 844), const EdgeInsets.only(top: 32, bottom: 24));
     for (final size in sizes) {
@@ -205,6 +227,24 @@ void main() {
         const LetterNightPainter(),
         const PostWallPainter(counter: 60),
         SeaPainter(sea: sea, time: () => 3),
+        WaterPainter(shader: null, time: () => 3, foot: 86, repaint: still),
+        LakeLifePainter(time: () => 3, foot: 86, repaint: still),
+        const LakeFloorPainter(),
+        const WoodPainter(page: Color(0xFF1C1524), foot: 86),
+        FirefliesPainter(time: () => 3, foot: 86, repaint: still),
+        const PostPainter(),
+        const SignPainter(wood: Color(0xFF7E5A44), seed: 3),
+        const RopePainter(),
+        LightsPainter(shader: null, time: () => 3, foot: 86, repaint: still),
+        const ShorePainter(),
+        for (final v in const [0.0, 0.25, 0.6, 1.0]) ...[
+          BubblePainter(pop: v, gold: v > 0.5),
+          JellyPainter(color: jellyColors.first, lit: v, seed: 2, time: () => 3),
+          LanternPainter(color: lanternColors.first, lit: v, rope: 12, seed: 2),
+          GlassPainter(color: glassColors.first, lit: v),
+          BellPainter(awake: v, time: () => 3),
+          OwlPainter(awake: v, time: () => 3),
+        ],
       ]) {
         final recorder = ui.PictureRecorder();
         p.paint(Canvas(recorder), size);

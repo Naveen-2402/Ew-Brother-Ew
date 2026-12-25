@@ -70,7 +70,7 @@ class NightTheme extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
-        value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+        value: barsOnDark,
         child: Theme(data: _night, child: child),
       );
 }

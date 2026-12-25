@@ -272,6 +272,12 @@ class SettingsScreen extends StatelessWidget {
                 options: const {'dark': 'Dark', 'light': 'Light', 'system': 'System'},
                 onChanged: (v) => app.update({SettingsKeys.theme: v}),
               ),
+              ChoiceTile<HomeLook>(
+                title: 'Today, lower half',
+                value: s.homeLook,
+                options: const {HomeLook.lake: 'Lake', HomeLook.wood: 'Lanterns', HomeLook.lights: 'Lights'},
+                onChanged: (v) => app.remember({SettingsKeys.homeLook: v.name}), // Flutter only
+              ),
               ChoiceTile<TasksLook>(
                 title: 'Tasks page',
                 value: s.tasksLook,

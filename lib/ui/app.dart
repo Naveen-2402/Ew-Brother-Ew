@@ -155,6 +155,9 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: Theme.of(context).appBarTheme.systemOverlayStyle!,
         child: Scaffold(
+          // Every page's picture goes on behind the floating bar, down to the edge of the screen.
+          // The pages see the bar as their bottom padding.
+          extendBody: true,
           body: Stack(
             fit: StackFit.expand,
             children: [
@@ -204,61 +207,58 @@ class _NavBar extends StatelessWidget {
     final c = context.ew;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final n = _items.length;
-    return ColoredBox(
-      color: c.bg,
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.only(bottom: 10),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
-          child: Container(
-            height: 66,
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: c.surfaceHigh),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: dark ? 0.35 : 0.08),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: Stack(
-              children: [
-                // The pill behind the selected tab.
-                AnimatedAlign(
-                  duration: const Duration(milliseconds: 300),
-                  curve: Curves.easeOutBack,
-                  alignment: Alignment(-1 + 2 * index / (n - 1), 0),
-                  child: FractionallySizedBox(
-                    widthFactor: 1 / n,
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: c.good.withValues(alpha: dark ? 0.16 : 0.13),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+        child: Container(
+          height: 66,
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: c.surfaceHigh),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: dark ? 0.35 : 0.08),
+                blurRadius: 24,
+                offset: const Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Stack(
+            children: [
+              // The pill behind the selected tab.
+              AnimatedAlign(
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOutBack,
+                alignment: Alignment(-1 + 2 * index / (n - 1), 0),
+                child: FractionallySizedBox(
+                  widthFactor: 1 / n,
+                  heightFactor: 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: c.good.withValues(alpha: dark ? 0.16 : 0.13),
+                      borderRadius: BorderRadius.circular(18),
                     ),
                   ),
                 ),
-                Row(
-                  children: [
-                    for (var i = 0; i < n; i++)
-                      Expanded(
-                        child: _NavItem(
-                          label: _items[i].label,
-                          icon: i == index ? _items[i].active : _items[i].icon,
-                          selected: i == index,
-                          onTap: () => onSelect(i),
-                        ),
+              ),
+              Row(
+                children: [
+                  for (var i = 0; i < n; i++)
+                    Expanded(
+                      child: _NavItem(
+                        label: _items[i].label,
+                        icon: i == index ? _items[i].active : _items[i].icon,
+                        selected: i == index,
+                        onTap: () => onSelect(i),
                       ),
-                  ],
-                ),
-              ],
-            ),
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
       ),

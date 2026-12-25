@@ -51,8 +51,9 @@ class SettingsKeys {
   static const celebratedMilestones = 'celebrated_milestones';
   static const tipWhySeen = 'tip_why_seen';
 
-  /// The picture on top of Today (swiped) and what the Tasks page is drawn as.
+  /// The picture on top of Today (swiped), what its lower half is drawn as, and the Tasks page.
   static const todayView = 'today_view';
+  static const homeLook = 'home_look';
   static const tasksLook = 'tasks_look';
 
   /// The Tonight page: what it is drawn as, the city it looks from (empty: guessed), or

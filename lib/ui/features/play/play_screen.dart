@@ -204,6 +204,7 @@ class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
     final l = VillageLayout(
       width: width,
       top: MediaQuery.paddingOf(context).top,
+      foot: MediaQuery.paddingOf(context).bottom,
       text: MediaQuery.textScalerOf(context).scale(100) / 100,
     );
     final lights = [
@@ -224,7 +225,7 @@ class _PlayScreenState extends State<PlayScreen> with GameLoop<PlayScreen> {
               Positioned.fill(
                 child: StillPicture(
                   painter: VillagePainter(layout: l, lights: lights, map: _map, place: _place),
-                  id: (l.row, lights.map((v) => v.toStringAsFixed(3)).join(' ')),
+                  id: (l.row, l.height, lights.map((v) => v.toStringAsFixed(3)).join(' ')),
                   color: const Color(0xFF0A1220),
                 ),
               ),
